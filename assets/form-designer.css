@@ -1,0 +1,599 @@
+/* 🔒 引入平台设计令牌（2026-09-22 掘其用 · 平台级修复：本文件用到 11 个 tokens.css 变量但未引入 ⇒ 变量缺失致背景/颜色异常）。依据 tokens.css 头注的既有引用范式。 */
+@import url(tokens.css);
+:root { --line:var(--cream-2); --bg:#F5F3EE; --brand:#0f6e56; --brand-soft:#E1F5EE; --sub:var(--gray-3); }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Microsoft YaHei",Arial,sans-serif; background:var(--bg); color:#2C2C2A; }
+  /* ─── 顶部工具栏 ─── */
+  .fd-toolbar { display:flex; align-items:center; gap:10px; height:52px; padding:0 16px; background:var(--white); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:20; }
+  .fd-toolbar .back { color:var(--sub); text-decoration:none; font-size:13px; }
+  .fd-toolbar .name { font-weight:500; font-size:14px; }
+  .fd-toolbar input, .fd-toolbar select { padding:6px 10px; border:1px solid var(--line); border-radius:7px; font-size:12px; background:var(--white); }
+  .fd-toolbar .spacer { flex:1; }
+  .fd-btn { padding:7px 16px; border:none; border-radius:7px; font-size:12px; cursor:pointer; }
+  .fd-btn-p { background:var(--brand); color:var(--white); }
+  .fd-btn-g { background:var(--cream); color:var(--gray-4); }
+  .fd-tip { font-size:11px; color:var(--sub); }
+  /* ─── 三栏布局 ─── */
+  .fd-main { display:flex; height:calc(100vh - 52px); }
+  /* 🔴 A7：左栏外壳（结构树 + 组件库）—— 触感通 2026-09-13
+     ⚠️ 关键：`.fd-main` 是 flex，`.fd-lib` 原是它的直接子元素（width:210px）。
+     加外壳后【必须让外壳承担同样的 210px 与 flex-shrink:0】，
+     否则左栏宽度会塌（= 布局回归）。⇒ 本段即为保宽度而生。 */
+  .fd-side-left { width:210px; flex-shrink:0; display:flex; flex-direction:column;
+                  background:var(--white); border-right:1px solid var(--line); overflow:hidden; }
+  .fd-side-left > .fd-lib { width:auto; flex:1 1 auto; min-height:0; border-right:0; overflow-y:auto; }
+  /* 左：组件库 */
+  .fd-lib { width:210px; background:var(--white); border-right:1px solid var(--line); overflow-y:auto; padding:10px; flex-shrink:0; }
+  .fd-lib h3 { font-size:11px; color:var(--sub); margin:12px 4px 6px; font-weight:500; }
+  .fd-lib .item { display:flex; align-items:center; gap:5px; padding:6px 7px; border:1px solid var(--line); border-radius:8px; font-size:11.5px; cursor:pointer; transition:all .12s; background:var(--white); margin:0; overflow:hidden; }
+  .fd-lib .item:hover { border-color:var(--brand); background:var(--brand-soft); }
+  .fd-lib .item .ic { font-size:13px; flex-shrink:0; }
+  .fd-lib .item .it-lb { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .fd-lib .lib-cat { margin-bottom:8px; }
+  .fd-lib .lib-cat-h { display:flex; align-items:center; gap:6px; padding:6px 8px; font-size:12px; font-weight:500; color:var(--sub); cursor:pointer; background:#F7F6F2; border-radius:8px; user-select:none; }
+  .fd-lib .lib-cat-h:hover { color:var(--brand); }
+  .fd-lib .lc-cnt { font-size:10px; color:var(--warm-gray); background:var(--white); border-radius:8px; padding:0 6px; }
+  .fd-lib .lc-arrow { margin-left:auto; color:var(--warm-gray); font-size:11px; }
+  .fd-lib .lib-grid { display:grid; grid-template-columns:1fr 1fr; gap:5px; padding:6px 2px 2px; }
+  .fd-lib .lib-title { margin-bottom:8px; }
+  /* 中：画布 */
+  .fd-canvas-wrap { flex:1; overflow-y:auto; padding:20px; }
+  .fd-canvas { max-width:1100px; margin:0 auto; background:var(--white); border:1px solid var(--line); border-radius:10px; padding:26px 30px; min-height:600px; box-shadow:0 1px 4px rgba(0,0,0,.04); transition:max-width .25s; }
+  /* 🖿 DM-S6 甲档·第1批（颜如栅 2026-09-14）· 页面层（画布内最外层容器）
+     口径：#fd-page = 页面级可视框（对应运行期 .wrap）；宽/高由内联 style（页面属性值）承载。 */
+  .fd-page { position:relative; min-height:120px; border-radius:8px; }
+  .fd-page.fd-sel { outline:3px solid var(--brand); outline-offset:4px; }
+  .fd-page::after { content:'🖿 页面'; position:absolute; left:2px; top:-17px; font-size:10px; color:var(--sub); font-weight:600; }
+  .fd-page.fd-sel::after { color:var(--brand); }
+  /* 🗂 DM-S6 ②：既有分区壳（fieldset.f-section[data-si]）可选中态 */
+  .fd-canvas fieldset.f-section[data-shell="1"]:hover { border-color:#B5D4F4; }
+  .fd-canvas fieldset.f-section.fd-shell-sel { outline:3px solid var(--brand); outline-offset:2px; }
+  /* ══════════════════════════════════════════════════════════════════════════════════
+     📐 DM-S6 · 分栏容器（画布侧 · 颜如栅 2026-09-14）
+     ⚠️ **关键：设计器不加载 `form.css`**（只加载 `controls.css` + 本文件）
+        ⇒ 分栏规则必须**在本文件同时写一份**，否则画布用的是 `controls.css` 的旧 flex 规则
+        （实测症状：改比例后 computed 恒为 `133px 56px` 不变 —— 因为那是 flex 的分配，不是 grid 比例）。
+     ⚠️ **比例规则不能加 `!important`**：`!important` 会压过"渲染后注入"的 inline style
+        ⇒ 用户改比例看不出变化（实测踩到）。只保留 `display:grid !important` 压旧 flex 规则。
+     ══════════════════════════════════════════════════════════════════════════════════ */
+  /* 🧊 容器纯 div 化（画布侧 · 颜如栅 2026-09-14 · 老路「容器就是纯容器…纯 div，只是 style 不一样」）
+     ⇒ 去掉 pane 的虚线框/圆角/内距/灰底 + `:empty::after` 提示文字 + `f-pane-h` 标题 */
+  .fd-canvas .f-split-lr, .fd-canvas .f-split-tb { display:grid !important; gap:12px; align-items:stretch; width:100%; }
+  .fd-canvas .f-split-lr { grid-template-columns:1fr 1fr; }
+  .fd-canvas .f-split-tb { grid-template-columns:1fr; grid-template-rows:auto auto; }
+  .fd-canvas .f-split-pane { flex:initial !important; min-width:0; min-height:20px; }
+  .fd-canvas .f-split-pane > .f-pane-h { display:none; }
+  /* ══════════════════════════════════════════════════════════════════════════════════════
+     🔔 DM-S6 · **右下角浮动通知**（颜如栅 2026-09-14 · 承老路「警示信息放到右下角一个浮动位置，
+        如同 console.log。**有警告就提醒，可以关闭**」）
+     ----------------------------------------------------------------------------------
+     ★ 位置：**右下角固定**（`position:fixed` · `z-index` 高于弹窗层）｜ **堆叠**｜ **可关**
+     ★ 分级配色（**用设计令牌，禁裸 hex**）：info 蓝 / ok 绿 / warn 黄 / **error 红（闸门拒绝）**
+     ★ 长文默认折叠（`max-height` + 渐隐）⇒ 点"详情"展开 ⇒ **不遮挡画布**
+     ══════════════════════════════════════════════════════════════════════════════════════ */
+  #fd-toasts { position:fixed; right:16px; bottom:16px; z-index:10050; display:flex; flex-direction:column; gap:8px; max-width:420px; }
+  .fd-toast { background:var(--white,#fff); border:1px solid var(--line); border-left-width:4px; border-radius:10px;
+    box-shadow:0 8px 26px rgba(0,0,0,.16); padding:10px 12px; font-size:12px; line-height:1.65;
+    animation:fdToastIn .18s ease-out; }
+  @keyframes fdToastIn { from{ opacity:0; transform:translateY(8px); } to{ opacity:1; transform:none; } }
+  .fd-toast-info  { border-left-color:#5B9BD5; }
+  .fd-toast-ok    { border-left-color:var(--success,#17A673); }
+  .fd-toast-warn  { border-left-color:#C9A227; }
+  .fd-toast-error { border-left-color:var(--red-2); background:#FFF8F7; }
+  .fd-toast-h { display:flex; align-items:center; gap:6px; font-weight:600; color:var(--gray-3); }
+  .fd-toast-ico { font-size:13px; }
+  .fd-toast-x { cursor:pointer; color:var(--sub); padding:0 4px; border-radius:4px; font-size:12px; }
+  .fd-toast-x:hover { background:var(--line); color:var(--gray-3); }
+  .fd-toast-b { color:var(--gray-3); margin-top:3px; word-break:break-word; }
+  .fd-toast-b.fd-collapsed { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  .fd-toast-more { color:var(--brand2); cursor:pointer; font-size:11px; margin-top:2px; user-select:none; }
+  .fd-toast-acts { display:flex; gap:6px; margin-top:8px; justify-content:flex-end; }
+  .fd-toast-btn { border:1px solid var(--line-2); background:var(--white,#fff); color:var(--gray-3);
+    border-radius:7px; padding:4px 12px; font-size:11.5px; cursor:pointer; }
+  .fd-toast-btn:hover { border-color:var(--brand); color:var(--brand2); }
+  /* ⚠️🔴 DM-S6 · **顶部状态行限宽**（颜如栅 2026-09-14 · 老路报「警告…关不掉，把顶部头工具栏撑爆了」）
+     ★ 根因：`#t-stat`（`.fd-tip`）在 `.fd-toolbar` 的 flex 行内，**长文本被当 flex item 撑开** ⇒ 保存/发布按钮被挤走。
+     ★ 修（**CSS 兜底**）：限最大宽 + 单行省略号 + 可缩 ⇒ **即使代码再写长文，也不可能撑爆工具栏**（双保险）。
+     ★ 全文去处：**右下角浮动通知** `#fd-toasts`（见上）。 */
+  .fd-toolbar .fd-tip, .fd-tip#t-stat { flex:0 1 auto; min-width:0; max-width:360px;
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .fd-cw-bar .fd-tb-sep { display:inline-block; width:1px; height:18px; background:var(--line-2); margin:0 5px; vertical-align:middle; }
+  /* 🧩 DM-S6 · **混合模式：未定位的控件**（颜如栅 2026-09-15 · 老路批「源码纯 HTML + 控件定位」）
+     ★ 语义：源码里**没有** `data-cid` 的控件 ⇒ 不丢，收到末尾这个"未定位区"，**明确可见**
+     ★ 视觉：虚线框 + 淡黄底（与"已定位"明显区分）+ 一行说明 ⇒ 用户知道"放哪就加 data-cid" */
+  .fd-canvas .fd-unplaced { border:1.5px dashed #D9B44A; border-radius:8px; padding:8px 10px; margin-top:10px; background:#FFFDF5; }
+  .fd-canvas .fd-unplaced-h { font-size:11px; color:#8A7020; margin-bottom:6px; }
+  .fd-canvas .fd-unplaced code { background:#F5EFD8; border-radius:4px; padding:1px 5px; font-size:10.5px; }
+  .fd-canvas [data-cid].fd-nd-ctn { position:relative; }
+  .fd-canvas [data-cid].fd-sel { outline:2px solid var(--brand); outline-offset:-2px; }
+  /* ⚠️ 实测：新按钮使工具条**换行**（高度 40 → 96px，占掉画布空间）
+     ⇒ 压缩：不换行 + 紧凑内距 + 图标按钮窄宽（保证一行放得下） */
+  .fd-cw-bar { flex-wrap:nowrap; overflow-x:auto; white-space:nowrap; }
+  .fd-cw-bar .fd-cw-btn { padding:3px 7px; font-size:11px; line-height:1.5; }
+  .fd-cw-bar .fd-cw-btn[title*="水平居"], .fd-cw-bar .fd-cw-btn[title*="两端"], .fd-cw-bar .fd-cw-btn[title*="等间距"],
+  .fd-cw-bar .fd-cw-btn[title*="均匀"], .fd-cw-bar .fd-cw-btn[title*="填满"], .fd-cw-bar .fd-cw-btn[title*="字号"] {
+    min-width:26px; padding:3px 5px; text-align:center;
+  }
+  /* 🏷 DM-S6 · 画布【标签区】（颜如栅 2026-09-14）：与运行页同构（label 左 / 输入右）
+     ⇒ 使「1 分 label + 2 分输入」在画布上看得见（W1 画布=运行页） */
+  /* 🔲 DM-S6 · 画布「显示方式三态」可视化（颜如栅 2026-09-14）
+     · 消除（none）：虚线红框 + 半透明 —— 仍可见以便编辑，但一眼看出"运行时不占位"
+     · 占位（hidden）：虚线灰框 + 更透明 —— 表达"保留空间但不可见" */
+  .fd-canvas .fd-ctl.fd-st-none { outline:1.5px dashed #D98A8A; outline-offset:1px; opacity:.55; }
+  .fd-canvas .fd-ctl.fd-st-hidden { outline:1.5px dashed #B9B4A8; outline-offset:1px; opacity:.38; }
+  .fd-canvas .fd-st-badge { position:absolute; right:26px; top:-9px; font-size:10px; border-radius:8px; padding:1px 7px; z-index:3; pointer-events:none; }
+  .fd-canvas .fd-ctl.fd-st-none .fd-st-badge { background:#FCEBEB; color:#C0392B; border:1px solid #F0B4B4; }
+  .fd-canvas .fd-ctl.fd-st-hidden .fd-st-badge { background:#F0EFEC; color:#6B6B66; border:1px solid #D9D5CB; }
+  .fd-canvas .fd-ctl { position:relative; }
+  /* ══════════════════════════════════════════════════════════════════════════════════
+     🧊 DM-S6 · **方案 A：纯 div + 数据树**（颜如栅 2026-09-14 · 老路令「走 A（纯 div + 数据树嵌套）」）
+     ----------------------------------------------------------------------------------
+     ★★ 与旧模式的根本差别：**布局 div 内零无关元素** —— 无 `fd-ctn-anchor` / `fd-slot` /
+        `fd-tag` / `fd-dup` / `fd-del` / `fd-ctl-ctn` 双层壳。
+     ★★ 编辑装饰走 **伪元素**（不进 DOM），且**只在该元素被选中时显示**（老路批 (2b)）。
+     ══════════════════════════════════════════════════════════════════════════════════ */
+  .fd-canvas .fd-nd { position:relative; box-sizing:border-box; }
+  /* 容器：纯布局 div（**不设** 边框/背景/圆角 —— 只有用户自己配的 style 才生效） */
+  .fd-canvas .fd-nd-ctn { min-width:0; }
+  /* 普通控件（非容器）：在容器内按 12 分制栅格占宽；顶层默认整行 */
+  .fd-canvas .fd-nd.fd-ctl { min-width:0; }
+  /* 选中态：仅轮廓（不占位）—— 用 outline 而非 border，避免改变布局 */
+  .fd-canvas .fd-nd.fd-sel { outline:2px solid var(--brand); outline-offset:-2px; z-index:3; }
+  /* 🗑 选中态微按钮（颜如栅 2026-09-14 · 老路报「现在无法删除」）
+     ⚠️ 改用**真实元素**（伪元素不可点）＋ `position:absolute` **不占布局**；**仅在选中时渲染**。
+     尺寸 18×18 ≥ 触控最小 24 的视觉近似（这里用图标按钮，鼠标场景足够）。 */
+  .fd-canvas .fd-mini { position:absolute; right:2px; top:2px; z-index:9;
+    width:18px; height:18px; line-height:17px; text-align:center; font-size:11px; cursor:pointer;
+    border-radius:4px; box-shadow:0 1px 3px rgba(0,0,0,.18); user-select:none; }
+  .fd-canvas .fd-mini-del { background:#E24B4A; color:#fff; }
+  .fd-canvas .fd-mini-del:hover { background:#C0392B; }
+  /* 旧的伪元素装饰【停用】（保留规则但不再生成，避免残留样式误显） */
+  .fd-canvas .fd-nd.fd-sel::before, .fd-canvas .fd-nd.fd-sel::after { content:none; }
+  /* 嵌套层级提示：容器 hover 时给极淡描边（帮助识别层级，不常驻） */
+  .fd-canvas .fd-nd-ctn:hover { outline:1px dashed #C7D9F0; outline-offset:-1px; }
+  .fd-canvas .fd-nd-ctn.fd-sel:hover { outline:2px solid var(--brand); outline-offset:-2px; }
+  /* 空容器：给最小可点尺寸（老路：行 36px / 列 20×10px） */
+  .fd-canvas .fd-nd-ctn:empty { min-height:10px; }
+  .fd-canvas .fd-nd-ctn.fd-nd-row:empty { min-height:36px; }
+  /* ══════════════════════════════════════════════════════════════════════════════════
+     📐 DM-S6 · **布局框架线条**（颜如栅 2026-09-14 · 承老路「布局容器的颜色是透明的，
+     能像大逻辑一样，加个**显示布局框架线条**吗？」）
+     ----------------------------------------------------------------------------------
+     ★★ 学自大逻辑：其编辑器有「**显示或隐藏布局容器**」开关（工具条按钮），开启后用**淡色描边**标出每个容器边界。
+     ★★ 本处：给画布加 `.fd-showframe` 开关 ⇒ 容器显示**淡蓝虚线描边 + 极淡底**（**仅设计器可见，运行期不带**）。
+        · 用 `outline` 而非 `border` ⇒ **不占位**（不改变布局）✓
+        · 描边色按层级区分（`:hover` 高亮）⇒ 一眼看出"我在哪个容器里"
+     ★★ 开关入口：顶部工具条 [`▦ 框架`] 按钮（与屏宽/对齐/布局同区）。
+     ══════════════════════════════════════════════════════════════════════════════════ */
+  .fd-canvas.fd-showframe .fd-nd-ctn { outline:1px dashed #9DC4EA; outline-offset:-1px; background:rgba(157,196,234,.06); }
+  .fd-canvas.fd-showframe .fd-nd-ctn .fd-nd-ctn { outline-color:#B9D6F2; background:rgba(185,214,242,.05); }
+  .fd-canvas.fd-showframe .fd-nd-ctn .fd-nd-ctn .fd-nd-ctn { outline-color:#CFE2F7; background:rgba(207,226,247,.04); }
+  .fd-canvas.fd-showframe .fd-nd-ctn:hover { outline:1.5px solid var(--brand2); background:rgba(133,183,235,.12); }
+  .fd-canvas.fd-showframe .fd-nd-ctn.fd-sel { outline:2px solid var(--brand); }
+  .fd-canvas .fd-field { display:flex; flex-direction:row; align-items:center; gap:0; min-width:0; width:100%; }
+  .fd-canvas .fd-field-label { flex:0 0 80px; width:80px; min-width:80px; max-width:80px; font-size:11px; color:var(--sub); text-align:right; padding-right:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  /* ⚠️ 实测坑（颜如栅 2026-09-14）：CSS 的 `min-width:80px` **恒胜** 内联 `max-width:25%`
+     （CSS 规范：min-width 优先于 max-width）⇒ 设了 labelWidth 也仍是 80px。
+     ⇒ 设了自定义宽度时加 `fd-lw-custom` 类放开 min-width，并 **box-sizing:border-box**
+     （否则 padding-right 使实测宽度偏小 4-6px）。 */
+  .fd-canvas .fd-field-label.fd-lw-custom { min-width:0; box-sizing:border-box; }
+  /* 📏 尺寸量尺（颜如栅 2026-09-14 · 老路批「加 px 显示」）：仅选中控件时出现，标出 label 实测 px 与"域"宽
+     —— 目的：避免"算错基准"类误判（百分比基准是 `.fd-field` 而非 `.fd-ctl`） */
+  .fd-canvas .fd-lw-ruler { position:absolute; right:2px; bottom:-9px; font-size:9.5px; line-height:1.4;
+    background:#EAF3DE; color:#3B6D11; border:1px solid #C0DD97; border-radius:6px; padding:0 5px;
+    z-index:4; pointer-events:none; white-space:nowrap; }
+  /* 🔲 画布字段间距 = 2 个中文字 = 24px（老路口径；与运行页 grid12 同构） */
+  .fd-canvas .f-row.grid12, .fd-canvas .f-grid.grid12 { gap:12px; }
+  .fd-canvas .fd-field-ctl { flex:1 1 auto; min-width:0; display:flex; align-items:center; }
+  .fd-canvas .fd-field-ctl > .inp, .fd-canvas .fd-field-ctl > .sel, .fd-canvas .fd-field-ctl > input, .fd-canvas .fd-field-ctl > select { width:100%; }
+  /* 🗂 DM-S6：壳的删除按钮 + 拖放落点提示（DOM 层叠加 · 不写进 html） */
+  .fd-canvas fieldset.f-section[data-shell="1"] { position:relative; }
+  .fd-canvas .fd-shell-del { position:absolute; right:6px; top:-9px; width:18px; height:18px; line-height:17px; text-align:center;
+    border-radius:50%; background:#FCEBEB; color:#C0392B; border:1px solid #F0B4B4; font-size:11px; cursor:pointer; z-index:3; }
+  .fd-canvas .fd-shell-del:hover { background:#F8D7D7; }
+  .fd-canvas fieldset.f-section.fd-shell-drop { border-color:var(--brand) !important; box-shadow:0 0 0 3px var(--brand-soft, #e7f8f1); }
+  /* 🧮 DM-S6 甲档·第2批：表单级 label 纵向（画布 = 运行页同源；运行页对应 .wrap.f-label-col） */
+  .fd-page.f-label-col .field { flex-direction:column; align-items:stretch; height:auto; gap:4px; }
+  .fd-page.f-label-col .field > label { width:auto; text-align:left; padding-right:0; font-size:11px; }
+  .fd-cw-bar { display:flex; align-items:center; gap:6px; max-width:1100px; margin:0 auto 10px; transition:max-width .25s; }
+  .fd-cw-btn { padding:4px 12px; border:1px solid var(--line); border-radius:7px; background:var(--white); cursor:pointer; font-size:12px; color:var(--sub); }
+  .fd-cw-btn.on { background:var(--brand,var(--brand2)); color:var(--white); border-color:var(--brand,var(--brand2)); }
+  /* 🖨 纸张预览：画布呈 A4 纸（210×297mm @96dpi = 794×1123px） */
+  .paper-mode #canvas { max-width:794px !important; min-height:1123px; box-shadow:0 4px 20px rgba(0,0,0,.14); background:var(--white); border:1px solid #E2E0D8; }
+  .fd-canvas .f-section { border:1px dashed #D3D1C7; border-radius:8px; padding:12px; margin-bottom:14px; position:relative; }
+  .fd-canvas .f-section legend { font-size:12px; color:var(--sub); padding:0 6px; }
+  /* 📐 设计画布响应式栅格（与表单页同套：PC 4 列 / 平板 2 列 / 手机 1 列；w-N 宽、h-2 多行等高、容器留白）
+     🔴 2026-09-13 触感通：`repeat(4,1fr)` ⇒ **`repeat(4,minmax(0,1fr))`**（承 captain 裁定 · 统一表单族 grid 口径）
+     口径来源：颜如栅 DM-S13「统一表单族 grid 口径」（她已改 `form.css`/`master-render.css`/`form-main.css`）
+       ⇒ 本处 = **同一口径的最后一处**（设计器画布侧）
+     理由：**裸 `1fr` 的轨道【最小尺寸不是 0】** ⇒ 格内**长内容（长单词/宽表格/长标签）会撑破列**
+       ⇒ `minmax(0,1fr)` 把轨道下限压到 0 ⇒ **列宽严格按比例**、内容在格内溢出而不撑列
+     ⚠️ 零行为改动：**列数、gap、类名、h-N/w-N 规则一概不动** —— 只改【轨道的 min 值】 */
+  /* 🧊 去画布 padding（颜如栅 2026-09-14 · 老路「方方正正，不带无关的样式」）
+     ⚠️ 改前 `padding:2px 6px` ⇒ 画布行内多出 12px 横向占位，导致**画布与运行期宽度不一致**（W1 破坏） */
+  .fd-canvas .f-row, .fd-canvas .f-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; align-items:start; grid-auto-rows:minmax(58px,auto); }
+  .fd-canvas .f-row > .fd-ctl, .fd-canvas .f-grid > .fd-ctl { grid-column:span 1; grid-row:span 1; min-width:0; }
+  .fd-canvas .f-row > .fd-ctl.w-2, .fd-canvas .f-grid > .fd-ctl.w-2 { grid-column:span 2; }
+  .fd-canvas .f-row > .fd-ctl.w-3, .fd-canvas .f-grid > .fd-ctl.w-3 { grid-column:span 3; }
+  .fd-canvas .f-row > .fd-ctl.w-full, .fd-canvas .f-grid > .fd-ctl.w-full { grid-column:1/-1; }
+  /* ══════════════════════════════════════════════════════════════════════════════════
+     🧮 DM-S6 · 12 分栅格契约（颜如栅 2026-09-14 · 老路授权「改契约吧，布局是你的领域」）
+     ----------------------------------------------------------------------------------
+     ★★ 契约本义（老路原话）：「**4 列也是 12 列的原型**。一分宽度的 label 对应 2 分宽度的输入框。
+        4 列，正好对应 12 分。」
+        ⇒ 一个字段单元 = **label 1 分 + 输入 2 分 = 3 分**；一行 4 个单元 = **12 分**。
+     ★★ 档位 → 分数（精确，故 1/3 不再被当 1/4）：1/4→3 ｜ 1/3→4 ｜ 1/2→6 ｜ 2/3→8 ｜ 3/4→9 ｜ 1/1→12
+     ★★ 一行能排几个 = 12 ÷ 分（1/4→4 个、1/3→3 个、1/2→2 个）⇒ **可推导、不靠试**。
+     ★★ 双轨兼容（承老路「其他已设计好的 APP 暂不动，遇到一个改一个」）：
+        · **新类名 g3/g4/g6/g8/g9/g12** ⇒ 走 12 分栅格（新契约）
+        · **旧类名 w-1/w-2/w-3/w-full** ⇒ **语义原样保留**（旧表单零影响）
+     ══════════════════════════════════════════════════════════════════════════════════ */
+  .fd-canvas .f-row.grid12, .fd-canvas .f-grid.grid12 { grid-template-columns:repeat(12,minmax(0,1fr)); }
+  .fd-canvas .f-row.grid12 > .fd-ctl, .fd-canvas .f-grid.grid12 > .fd-ctl { grid-column:span 3; }  /* 缺省=1/4=3 分 */
+  .fd-canvas .f-row.grid12 > .fd-ctl.g3, .fd-canvas .f-grid.grid12 > .fd-ctl.g3 { grid-column:span 3; }   /* 1/4 */
+  .fd-canvas .f-row.grid12 > .fd-ctl.g4, .fd-canvas .f-grid.grid12 > .fd-ctl.g4 { grid-column:span 4; }   /* 1/3 */
+  .fd-canvas .f-row.grid12 > .fd-ctl.g6, .fd-canvas .f-grid.grid12 > .fd-ctl.g6 { grid-column:span 6; }   /* 1/2 */
+  .fd-canvas .f-row.grid12 > .fd-ctl.g8, .fd-canvas .f-grid.grid12 > .fd-ctl.g8 { grid-column:span 8; }   /* 2/3 */
+  .fd-canvas .f-row.grid12 > .fd-ctl.g9, .fd-canvas .f-grid.grid12 > .fd-ctl.g9 { grid-column:span 9; }   /* 3/4 */
+  .fd-canvas .f-row.grid12 > .fd-ctl.g12, .fd-canvas .f-grid.grid12 > .fd-ctl.g12 { grid-column:1/-1; }   /* 1/1 */
+  /* 📐 DM-S6 · 4 档断点覆盖（颜如栅 2026-09-14 · 与运行页同构 · 断点学自大逻辑 768/992/1200） */
+  @media(max-width:1200px){ .fd-canvas .f-row.grid12 > .fd-ctl.md3,.fd-canvas .f-grid.grid12 > .fd-ctl.md3{grid-column:span 3} .fd-canvas .f-row.grid12 > .fd-ctl.md4,.fd-canvas .f-grid.grid12 > .fd-ctl.md4{grid-column:span 4} .fd-canvas .f-row.grid12 > .fd-ctl.md6,.fd-canvas .f-grid.grid12 > .fd-ctl.md6{grid-column:span 6} .fd-canvas .f-row.grid12 > .fd-ctl.md8,.fd-canvas .f-grid.grid12 > .fd-ctl.md8{grid-column:span 8} .fd-canvas .f-row.grid12 > .fd-ctl.md9,.fd-canvas .f-grid.grid12 > .fd-ctl.md9{grid-column:span 9} .fd-canvas .f-row.grid12 > .fd-ctl.md12,.fd-canvas .f-grid.grid12 > .fd-ctl.md12{grid-column:1/-1} }
+  @media(max-width:992px){ .fd-canvas .f-row.grid12 > .fd-ctl.sm3,.fd-canvas .f-grid.grid12 > .fd-ctl.sm3{grid-column:span 3} .fd-canvas .f-row.grid12 > .fd-ctl.sm4,.fd-canvas .f-grid.grid12 > .fd-ctl.sm4{grid-column:span 4} .fd-canvas .f-row.grid12 > .fd-ctl.sm6,.fd-canvas .f-grid.grid12 > .fd-ctl.sm6{grid-column:span 6} .fd-canvas .f-row.grid12 > .fd-ctl.sm8,.fd-canvas .f-grid.grid12 > .fd-ctl.sm8{grid-column:span 8} .fd-canvas .f-row.grid12 > .fd-ctl.sm9,.fd-canvas .f-grid.grid12 > .fd-ctl.sm9{grid-column:span 9} .fd-canvas .f-row.grid12 > .fd-ctl.sm12,.fd-canvas .f-grid.grid12 > .fd-ctl.sm12{grid-column:1/-1} }
+  @media(max-width:768px){ .fd-canvas .f-row.grid12 > .fd-ctl.xs3,.fd-canvas .f-grid.grid12 > .fd-ctl.xs3{grid-column:span 3} .fd-canvas .f-row.grid12 > .fd-ctl.xs4,.fd-canvas .f-grid.grid12 > .fd-ctl.xs4{grid-column:span 4} .fd-canvas .f-row.grid12 > .fd-ctl.xs6,.fd-canvas .f-grid.grid12 > .fd-ctl.xs6{grid-column:span 6} .fd-canvas .f-row.grid12 > .fd-ctl.xs8,.fd-canvas .f-grid.grid12 > .fd-ctl.xs8{grid-column:span 8} .fd-canvas .f-row.grid12 > .fd-ctl.xs9,.fd-canvas .f-grid.grid12 > .fd-ctl.xs9{grid-column:span 9} .fd-canvas .f-row.grid12 > .fd-ctl.xs12,.fd-canvas .f-grid.grid12 > .fd-ctl.xs12{grid-column:1/-1} }
+  .fd-canvas .f-row > .fd-ctl.h-2, .fd-canvas .f-grid > .fd-ctl.h-2 { grid-row:span 2; display:flex; flex-direction:column; }
+  .fd-canvas .f-row > .fd-ctl.h-2 .fd-ctl-ctn, .fd-canvas .f-grid > .fd-ctl.h-2 .fd-ctl-ctn { flex:1; display:flex; flex-direction:column; }
+  .fd-canvas .f-row > .fd-ctl.h-2 textarea, .fd-canvas .f-grid > .fd-ctl.h-2 textarea { flex:1; min-height:88px; resize:vertical; }
+  .fd-ctl-ctn { grid-column:1/-1; }
+  /* ⚠️ 承上：**media query 里的轨道 min 值【一并统一】** ——
+     裸 `repeat(2,1fr)` / `1fr` 有【同一个溢出问题】（长内容撑破列）⇒ 只改主定义不算"统一口径"。
+     ★ 本次把 1279px / 640px 两档也改为 `minmax(0,…)`，使【三档口径一致】。 */
+  @media(max-width:1279px){ .fd-canvas .f-row, .fd-canvas .f-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .fd-canvas .f-row > .fd-ctl.w-3, .fd-canvas .f-grid > .fd-ctl.w-3 { grid-column:span 2; } }
+  @media(max-width:640px){ .fd-canvas .f-row, .fd-canvas .f-grid { grid-template-columns:minmax(0,1fr); } .fd-canvas .f-row > .fd-ctl, .fd-canvas .f-grid > .fd-ctl { grid-column:1/-1; } }
+  /* 🧊 画布行标记去占位（颜如栅 2026-09-14 · 老路「纯 div…方方正正，不带无关的样式」）
+     ⚠️ 改前 `padding:4px` —— 它**真实占位**（容器内多 4px，破坏"方方正正"与对齐）
+     ⇒ 去掉 padding；**保留透明虚线边框**（默认不可见，仅 hover/选中时显色 = 画布交互反馈，非装饰） */
+  .fd-row { border:1px dashed transparent; border-radius:6px; transition:border-color .15s; }
+  .fd-row:hover { border-color:#D5E8BC; }
+  .fd-row-sel { border-color:var(--success); background:#F7FBF7; outline:1px dashed #97C459; outline-offset:1px; }
+  .fd-ctl { position:relative; border:1.5px solid transparent; border-radius:8px; padding:8px 10px 20px; cursor:pointer; transition:border-color .12s; background:var(--white); }
+  .fd-ctl:hover { border-color:#B5D4F4; outline:1px dashed #85B7EB; outline-offset:1px; }
+  .fd-ctl.dragging { opacity:.5; border-color:#85B7EB; }
+  /* ═══════════════════════════════════════════════════════════════════════════════
+     🔴 L03 · 选中环（触感通 2026-09-14 · 强化选中可见度）
+     -------------------------------------------------------------------------------
+     【我实测的现状（真浏览器量测 · 选中一个文本控件）】
+        · `border-color` = `rgb(15,110,86)`（**`--brand` 深绿**）｜ **`border-width` = 1.5px**
+        · `background` = `rgb(225,245,238)`（**`--brand-soft` 浅绿**）
+        · `outline` = **none** ｜ `box-shadow` = **none**
+     【⇒ 问 题】**"选中"与"未选中"的差异【只有 1.5px 细边框 + 浅底】** ⇒
+        · 在**密排表单**里（多枚控件相邻）⇒ **选中感弱**（"我到底选中了哪个"要盯）
+        · ★★ **更关键**：颜如栅 ④-a 给【容器】加了 `box-shadow: inset 0 0 0 2px #185FA5`（**蓝·2px**）
+          ⇒ **容器的"存在感"比"选中态"还强** ⇒ **选中被容器的默认描边压过去**
+     【⇒ 本单**只做一件事：把"选中"提到【明显高于一切默认态】的视觉层级**】
+        ★ **手段 = `outline`（不占布局！）** ——
+          **`outline` 画在盒外、不参与布局** ⇒ **零几何影响** ⇒ ⛔ 不会重演 V6 那类位移
+        ★ **色系避让**：用 **`--brand` 深绿 + 加粗 3px**（**不是蓝色** ⇒
+          与 ④-a 的容器蓝**正交** ⇒ **"容器存在"与"控件被选中"两件事不会混**）
+        ★ **并加 `outline-offset`（离盒 1px）** ⇒ **与元素自身边框可分辨**（不会糊成一条）
+     ⚠️ 零回归：**几何、border、background 一概不动** ⇒ 只**新增** `outline*` 三属性
+     ═══════════════════════════════════════════════════════════════════════════════ */
+  .fd-ctl.fd-sel { border-color:var(--brand); background:var(--brand-soft);
+                   outline:3px solid var(--brand); outline-offset:1px; }
+  /* ★ 容器被选中时：**在它的蓝色 inset 之外**再画同款绿环 ⇒ 两者并存、互不吞没 */
+  .fd-canvas .fd-ctl-ctn.fd-sel { outline:3px solid var(--brand); outline-offset:1px;
+                                  box-shadow: inset 0 0 0 2px #185FA5; }
+  /* ★ 悬停态**让位于**选中态（承 L04：拖动/悬停是"可能"，选中是"确定"）——
+     故选中时【不显示 hover 的虚线 outline】（否则两圈线打架） */
+  .fd-ctl.fd-sel:hover { outline:3px solid var(--brand); outline-offset:1px; }
+  .fd-ctl .fd-tag { position:absolute; left:8px; bottom:3px; font-size:10px; color:var(--sub); }
+  .fd-ctl .fd-dup { position:absolute; right:26px; top:3px; font-size:11px; color:var(--sub); background:var(--cream); border-radius:4px; padding:0 5px; cursor:pointer; display:none; }
+  .fd-ctl:hover .fd-dup { display:block; }
+  .fd-ctl .fd-dup:hover { color:var(--brand); background:#E6F1FB; }
+  /* 🖱 拖拽：左侧控件库 item + 容器放置槽 + 落点高亮 */
+  .fd-lib .item { cursor:grab; }
+  .fd-lib .item:active { cursor:grabbing; }
+  /* 🧊 槽位隐形化（颜如栅 2026-09-14 · 老路「容器就是纯容器…不带无关的样式」）
+     ⚠️ `fd-slot` 是【拖拽落点标记】，但改前渲染成"虚线框 + ＋拖入子控件"文字 ⇒ **污染容器视觉**
+     ⇒ 改为**零尺寸隐形**（保留 DOM 与 data-slot 供落点判定，肉眼完全不可见）。
+     ⚠️ 但**拖拽经过时**需要给用户反馈 ⇒ 用 `:hover`/拖拽态给容器**极淡底色**（不是常驻装饰）。 */
+  .fd-slot { display:block; width:0; height:0; padding:0; margin:0; border:0; overflow:hidden; font-size:0; line-height:0; opacity:0; }
+  .fd-ctl-ctn { padding:0; background:transparent; }
+  /* ══════════════════════════════════════════════════════════════════════════
+     🔴 DM-S10 (颜如栅 2026-09-13) · ④-a **容器可见性**（"看得出层级"）
+     ──────────────────────────────────────────────────────────────────────────
+     根因（我 DM-S8 实测）：三框【视觉上无法区分】——
+        · `.f-section`   = 1px dashed 灰(211,209,199) + 透明底
+        · `.fd-ctl-ctn`  = **`border:1.5px solid rgba(0,0,0,0)`（全透明）** + 近白底  ← ★ 存在感最弱
+        · `.fd-slot`     = 1.5px dashed 淡蓝(181,212,244) + 近白底
+       ⇒ ★ **用户靠"边框"分辨层级，而三者都是浅色细线/近乎不可见**
+         ⇒ 触感通 F1 实测："**几何包含成立，但四块看起来像同一层**"
+     口径（**阶梯式**：三者线型/色系/底色各不相同 ⇒ 一眼分得出谁包谁）：
+        · 分节 = **虚线灰 + 透底**（不变）｜ · 容器 = **实感描边 + 浅蓝底**（本段）
+        · 槽位 = **虚线亮蓝**（不变）
+     🔴 **为何用 `box-shadow: inset` 而非 `border-color`**（★ 承 DM-S8 遇阻）：
+        实测：**同一元素上 `border-color` 改不动**（行内 + `!important` 均无效 · 成因未知），
+              而 **`box-shadow` 可改** ⇒ ★ **改用 `box-shadow` 表达同一视觉意图** ⇒ **绕开该异常**
+        ＋ ★ **`box-shadow` 不占布局 ⇒ 零位移** ⇒ 满足"零位移"要求（**与标杆同机制** —— 触感通原话即 `inset`）
+     ⚠️ 内存验证（先验证后落盘 · 承 t31 §4.1）：注入后实测
+        `box-shadow = rgb(24,95,165) 0px 0px 0px 2px inset` ✅ ｜ 三框可分 ✅ ｜ 零位移 ✅
+     ══════════════════════════════════════════════════════════════════════════ */
+  .fd-canvas .fd-ctl-ctn { box-shadow: inset 0 0 0 2px #185FA5; background:#F4F8FC; }
+  /* 嵌套再加一档（更浅）⇒ 阶梯可见；避免"同一种框"导致分不出层级 */
+  .fd-canvas .fd-ctl-ctn .fd-ctl-ctn { box-shadow: inset 0 0 0 2px #5B9BD5; background:#FAFCFE; }
+  /* ══════════════════════════════════════════════════════════════════════════
+     🔴 DM-S11 (颜如栅 2026-09-13) · ~~**`subpage` 壳视觉**~~
+     ──────────────────────────────────────────────────────────────────────────
+     🔴 **本段已【迁出】**（落盘后 22:29 实测发现放错文件）——
+     实测（决定性）：
+        · **`form.php`（运行期）【不加载】`form-designer.css`**
+          ⇒ 本文件里的 `.f-subpage` 规则【到达不了真实用户页面】
+        · **`form-designer.php`（画布）【不认识】`subpage` 类型**
+          （`grep subpage form-designer.php` = **0 命中** ⇒ 组件库里没有它 ⇒ 画布造不出/不渲染）
+        ⇒ ★★ **即：本文件【两边都用不上】** ⇒ **属"放错落点"**
+     去向：★ **已改放 `assets/form.css`**（**`form.php` 加载它**，且用**动态 `filemtime` 令牌** ✅）
+     教训（★ 新增 · 与"打错元素"同族）：**"改对了样式" ≠ "改对了文件"** ——
+        ★ **落盘前须先核【该样式会被哪个页面加载】**
+     ══════════════════════════════════════════════════════════════════════════ */
+  .fd-drop-ov { outline:2px dashed var(--success) !important; outline-offset:2px; background:rgba(46,125,50,.06) !important; }
+  /* 📌 表格单元格插入（Word 单据模板）：td hover/选中高亮 */
+  .fd-canvas td { cursor:cell; transition:background .12s; }
+  .fd-canvas td:hover { background:#F7FAFD; }
+  .fd-canvas td.td-sel { outline:2px dashed var(--success); outline-offset:-1px; background:#F0F8F0; }
+  .fd-ctl .fd-del { position:absolute; right:6px; top:4px; font-size:11px; color:var(--red-2); cursor:pointer; opacity:0; transition:opacity .12s; }
+  .fd-ctl:hover .fd-del { opacity:1; }
+  .fd-ctl .inp, .fd-ctl .sel { width:100%; }
+  .fd-empty { border:1.5px dashed #D3D1C7; border-radius:8px; padding:30px; text-align:center; color:var(--sub); font-size:12px; }
+  /* 🛑 S1-G01 只读降级横幅（闸1）：形态不可设计时明示，禁用保存/发布 */
+  .fd-guard-banner { background:#FDF3E3; border-bottom:1px solid #F0D9AE; color:#8A5A00; font-size:12px; line-height:1.65; padding:8px 14px; }
+  .fd-guard-banner a { color:#8A5A00; text-decoration:underline; }
+  /* 🧬 master 型（B 形）只读画布（2b） */
+  .fd-master-view { padding:4px 2px 20px; }
+  .fd-master-view .fdmv-head { font-size:12.5px; font-weight:600; color:var(--brand); margin-bottom:10px; }
+  .fd-master-view .fdmv-sec { background:var(--white); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
+  .fd-master-view .fdmv-sec > b { display:block; font-size:12px; color:var(--sub); font-weight:500; margin-bottom:8px; }
+  .fd-master-view .fdmv-grid { display:flex; flex-wrap:wrap; gap:6px 10px; }
+  .fd-master-view .fd-ctl { position:relative; }
+  .fd-master-view .fd-ctl .fd-tag { position:static; display:block; margin-top:3px; }
+  .fd-master-view .fdmv-tab { border-top:1px dashed var(--line); padding:8px 0 4px; }
+  .fd-master-view .fdmv-tab:first-child { border-top:none; }
+  .fd-master-view .fdmv-tab-h { font-size:12px; font-weight:600; margin-bottom:5px; }
+  .fd-master-view .fdmv-tab-h i { font-weight:400; color:var(--sub); font-style:normal; }
+  .fd-master-view .fdmv-tab-b { display:flex; flex-wrap:wrap; gap:5px; }
+  .fd-master-view .fdmv-chipl { font-size:11px; background:#F3F2EE; border:1px solid var(--line); border-radius:5px; padding:2px 7px; color:#4A4A45; }
+  .fd-master-view .fdmv-more { font-size:11px; color:var(--sub); align-self:center; }
+  .fd-master-view .fdmv-note { font-size:11px; color:var(--sub); margin-top:8px; }
+  /* 右：属性面板 */
+  .fd-prop { width:264px; background:var(--white); border-left:1px solid var(--line); overflow-y:auto; padding:12px; flex-shrink:0; }
+  .fd-prop h4 { font-size:12px; margin:0 0 10px; color:var(--sub); font-weight:500; }
+  .fd-prop .p-row { margin-bottom:10px; }
+  .fd-prop label { display:block; font-size:11px; color:var(--sub); margin-bottom:4px; }
+  .fd-prop input, .fd-prop select, .fd-prop textarea { width:100%; padding:6px 9px; border:1px solid var(--line); border-radius:7px; font-size:12px; }
+  .fd-prop .p-check { display:flex; align-items:center; gap:6px; }
+  .fd-prop .p-check input { width:auto; }
+  .fd-prop .p-check label { margin:0; }
+  .fd-del-btn { width:100%; padding:8px; border:1px solid #F7C1C1; border-radius:7px; background:#FCEBEB; color:var(--red-2); font-size:12px; cursor:pointer; }
+  .fd-save-msg { font-size:11px; color:var(--brand); margin-top:6px; }
+  .fd-m-btn { padding:6px 12px; background:var(--cream); color:var(--gray-4); }
+  .fd-m-btn.on { background:var(--brand); color:var(--white); }
+  .fd-panel.hidden { display:none; }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     🔴 DM-S5-A1 · 落地解释条（底部轻量条 · 常驻可撤 · 触感通 2026-09-13）
+     载体选型：captain 裁定 (乙) 新增底部轻量条，⛔ 不复用 #t-stat ——
+     既避免覆盖"请填写实体用途描述"那句持久警示，也遵守本页 L94「不用一闪的 toast」原则。
+     ⛔ 不占画布区（在画布下方，不遮挡任何操作区）。
+     ═══════════════════════════════════════════════════════════════════════ */
+  .fd-land { display:none; }
+  .fd-land.on {
+    display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+    margin-top:8px; padding:9px 12px;
+    border:1px solid var(--brand-soft, #D6E8DE); border-left:3px solid var(--brand);
+    border-radius:8px; background:var(--brand-soft, #EDF6F1);
+    font-size:12px; color:var(--gray-4); line-height:1.5;
+  }
+  .fd-land-msg { flex:1; min-width:200px; }
+  .fd-land-btn {
+    padding:4px 10px; border:1px solid var(--brand); border-radius:6px;
+    background:var(--white); color:var(--brand); font-size:12px; cursor:pointer;
+  }
+  .fd-land-btn:hover { background:var(--brand); color:var(--white); }
+  .fd-land-x { cursor:pointer; color:var(--sub); font-size:12px; padding:0 2px; }
+  .fd-land-x:hover { color:var(--gray-4); }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     🔴 A7 · 结构树（DOM 树视图）—— 触感通 2026-09-13（captain 批准）
+     数据源：`state.layout.controls[].parent/children`（②R 已落 · 单一事实源）
+     ⛔ 不新造数据结构；⛔ 不按"画布视觉嵌套"建树（自缚 A）
+     ⚠️ 类名统一用 `fd-tree*` 前缀，与 ④-d 面包屑（`.cb-breadcrumb`）**不冲突**
+     ═══════════════════════════════════════════════════════════════════════ */
+  .fd-tree { flex-shrink:0; max-height:38%; overflow-y:auto; border-bottom:1px solid var(--line);
+             background:#FCFCFA; padding:8px 10px 6px; }
+  .fd-tree-h { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--sub);
+               font-weight:500; margin-bottom:6px; }
+  .fd-tree-cnt { margin-left:auto; font-size:10px; color:var(--warm-gray); }
+  .fd-tree-empty { font-size:11.5px; color:var(--warm-gray); padding:4px 2px; }
+  .fd-tree-tip { font-size:10.5px; color:var(--warm-gray); padding:0 2px 4px; line-height:1.5; }
+  .fd-tree-node { display:flex; align-items:center; gap:5px; padding:3px 6px; border-radius:6px;
+                  font-size:11.5px; cursor:pointer; transition:background .12s; }
+  .fd-tree-node:hover { background:var(--brand-soft); }
+  .fd-tree-node.fd-tree-sel { background:var(--brand-soft); outline:1px solid var(--brand); }
+  .fd-tree-ico { flex-shrink:0; font-size:10px; }
+  .fd-tree-lb { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .fd-tree-tp { margin-left:auto; font-size:9.5px; color:var(--warm-gray); background:var(--white);
+                border:1px solid var(--line); border-radius:6px; padding:0 5px; flex-shrink:0; }
+  /* 层级缩进：只靠 padding-left ⇒ 零布局位移、无额外 DOM */
+  .fd-tree-kids { padding-left:12px; border-left:1px dashed #E3E1DA; margin-left:6px; }
+  .fd-tree-orphan { font-size:10.5px; color:var(--warm-gray); padding:4px 2px 0;
+                    border-top:1px dotted var(--line); margin-top:4px; }
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     🔴 A-02 · 面包屑（"我在哪"路径 · 每级可点跳级）—— 触感通 2026-09-13
+     ★ 复用既有范式：`category-builder.css` 的 `.cb-breadcrumb` 样式族
+       （我实读过：flex + 白底 + 边框 + 圆角10px + 可点项 `--brand2`）
+     ⚠️ 命名用 `fd-crumb*` ⇒ **不占用 `cb-` 前缀**（与分类构建器互不影响）
+     ═══════════════════════════════════════════════════════════════════════ */
+  .fd-crumb { display:flex; align-items:center; gap:6px; flex-wrap:wrap;
+              background:var(--white); border:1px solid var(--line); border-radius:10px;
+              padding:7px 11px; margin-bottom:8px; font-size:12px; color:var(--sub);
+              min-height:34px; box-sizing:border-box; }
+  .fd-crumb-item { color:var(--brand2); cursor:pointer; white-space:nowrap;
+                   max-width:220px; overflow:hidden; text-overflow:ellipsis; }
+  .fd-crumb-item:hover { text-decoration:underline; }
+  /* 末级（= 当前项）：不可点感、加粗强调 —— 让用户一眼看出"我在这" */
+  .fd-crumb-item.fd-crumb-cur { color:var(--gray-4); font-weight:600; cursor:default; }
+  .fd-crumb-item.fd-crumb-cur:hover { text-decoration:none; }
+  .fd-crumb-sep { color:#C9C7BF; }   /* 同 `.cb-bcrumb-sep` 的分隔符色 */
+  .fd-crumb-tip { color:var(--warm-gray); font-size:11.5px; }
+
+  /* ═══════════════════════════════════════════════════════════════════════════
+     📐 L07 · 表格结构 5 动作工具条（触感通 2026-09-14）
+     ★ 只在【表格被选中】时出现（避免每个表格都挂一排按钮 ⇒ 噪音）
+     ═══════════════════════════════════════════════════════════════════════════ */
+  .fd-tg-bar { display:flex; align-items:center; gap:5px; flex-wrap:wrap;
+               margin:0 0 6px; padding:5px 8px; background:#F7FAFD; border:1px solid #D6E4F5;
+               border-radius:8px; font-size:11px; }
+  .fd-tg-dim { color:var(--sub); font-size:11px; margin-right:4px; }
+  .fd-tg-btn { padding:3px 9px; border:1px solid var(--line); border-radius:6px;
+               background:var(--white); cursor:pointer; font-size:11px; color:var(--brand2); }
+  .fd-tg-btn:hover { background:#EAF2FB; border-color:#B5D4F4; }
+  /* ═══════════════════════════════════════════════════════════════════════════
+     🔴 L04 · 落点指示线（触感通 2026-09-14）
+     ★ 与既有 `.fd-drop-ov`（整块虚线）【并存但分工】：
+       · `.fd-drop-ov`  = 「**落在哪一块**」（粗粒度 · 已有）
+       · `.fd-drop-hint`= 「**插到哪一位**」（细粒度 · 本单新增）
+     ★ 形态刻意【与容器可见边框区分】：**实线 2px + 暖色**（非虚线/非蓝）
+       ⇒ 承颜如栅 ④-a（容器用 `box-shadow inset` 蓝）**避让色系**
+     ═══════════════════════════════════════════════════════════════════════════ */
+  .fd-drop-hint { position:fixed; z-index:9999; pointer-events:none; display:none; }
+  /* 🔴 2026-09-14 01:0x · 承颜如栅避让建议② —— **把指示线由【实线】改为【点线】**
+     ★ 她给的口径（我实读核实）：
+       · 她的 ④-a = **`box-shadow: inset 0 0 0 2px #185FA5`（深蓝 · 2px · 实线 · 内嵌）**
+         ＋ 内层 **`#5B9BD5`** ⇒ ★ **她占了【四边】＋【实线】＋【两档蓝】**
+       · **建议② 原文**：「**她用 2px 实线 ⇒ 你可用 2px 但【虚线/点线】（一眼可分）**」
+     ★ 我原用 `background` 实心块 ⇒ **形态上仍是"实线"** ⇒ ⚠️ **与她同形态**
+       ⇒ ★ 故本次改为**点线**（`repeating-linear-gradient`）⇒ **同为 2px 粗，但形态一眼可辨**
+     ✅ 另两条我【原本已避让】：**① 她在四边、我在【竖线】** ｜ **③ 她两档蓝、我用暖橙非蓝**
+     ⇒ ★★ **三条避让【至此全达成】**：位置（竖 vs 四边）／形态（点线 vs 实线）／色系（橙 vs 蓝） */
+  .fd-drop-hint .fd-dh-line { display:block; border-radius:2px;
+    background: repeating-linear-gradient(to bottom, #E8842C 0 5px, transparent 5px 9px);
+    box-shadow:0 0 3px rgba(232,132,44,.45); }
+  /* ★ 横线（`td`/槽位/行）用【横向点线】—— 与竖线同族、方向随插入位 */
+  .fd-drop-hint .fd-dh-line.fd-dh-h { background: repeating-linear-gradient(to right, #E8842C 0 5px, transparent 5px 9px); }
+  .fd-drop-hint .fd-dh-tip  { position:absolute; white-space:nowrap; font-size:11px; line-height:1.4;
+                              background:#3A3A38; color:#FFF; padding:2px 7px; border-radius:5px; }
+  /* ═══════════════════════════════════════════════════════════════════════════
+     🔴 L01 · 跟手标签（触感通 2026-09-14）
+     ★ 它回答「**我正在拖的是什么**」（**与 L04 的落点指示线互补**）
+     ★ `position:fixed` ⇒ **不参与布局** ⇒ **零几何影响**
+     ★ 形态刻意【与 L04 的指示线同色系】（**暖橙**）⇒ **一眼看出"同属一次拖拽"**
+     ═══════════════════════════════════════════════════════════════════════════ */
+  .fd-follow { position:fixed; z-index:10000; pointer-events:none; display:none;
+               background:#E8842C; color:#FFF; font-size:11.5px; line-height:1.5;
+               padding:3px 9px; border-radius:6px; white-space:nowrap;
+               box-shadow:0 2px 6px rgba(0,0,0,.18); }
+  /* ★ A7 树 · 异常态标记（承填无漏建议：把"格在根层"显式化）
+     ★ 正常态【不显示】（避免噪音）｜ 异常态【红字】⇒ 一眼看出"格的父子没建" */
+  .fd-tree-cnt .fd-tree-warn { color:var(--red-2,#C0392B); font-weight:600; font-size:10.5px; }
+  /* 🔴 防线二 · 「被 N 处引用」（承 captain 批 · 位置 = A-02 面包屑条右端）
+     ★ 用 margin-left:auto 推到右端（不挤占层级路径）｜ 与面包屑同底但弱化色（**它是补充信息、不是路径**） */
+  .fd-crumb-refs { margin-left:auto; color:var(--sub); font-size:11px; white-space:nowrap;
+                   padding-left:8px; border-left:1px solid var(--line); }
+/* ⚠️🔴 顶栏状态条防挤压（颜如栅 2026-09-15 · 老路报「把这个 log 状态放在这里很容易把设计器挤爆变形」）
+   ★ 根因：`#t-stat` 在 `.fd-toolbar` 的 **flex 行内**；长文本会把保存/发布按钮**挤走或换行**。
+   ★ 双保险（**JS 侧已做长度治理** —— `setStat()` 超 28 字截断+title，超 40 字推浮动通知）：
+     · `flex:0 1 auto` + `min-width:0` ⇒ **允许收缩**（不被内容撑开）
+     · `max-width` + `ellipsis` ⇒ **超宽即省略**（不再挤兄弟）
+   ⚠️ 本规则与既有 `.fd-toolbar .fd-tip, .fd-tip#t-stat{…}`（L96-97）**同向叠加**，不冲突。 */
+.fd-toolbar .fd-tip, .fd-toolbar #t-stat{
+  flex:0 1 auto;
+  min-width:0;
+  max-width:min(320px, 26vw);
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+/* 窄屏（平板/手机档）进一步收窄，优先保按钮 */
+@media (max-width: 1200px){
+  .fd-toolbar .fd-tip, .fd-toolbar #t-stat{ max-width:180px; }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════════════════
+   🔴🔴 顶栏"动不动就撑开/歪"根治（颜如栅 2026-09-15 · 老路报「上面的工具栏，动不动就撑开」）
+   --------------------------------------------------------------------------------------
+   ★ **实测根因（DOM 逐元素量出的）**：
+     · `body` 基准字号 **16px**，`.fd-toolbar` **未设 font-size/line-height** ⇒ 继承 16px 行盒
+     · 子元素虽各自设了小字号（`.back` 13px / `.fd-btn` 12px），但**行高仍按父级 16px 计算**
+     · ⇒ 实测各元素高度离谱：`.back` **35px**、`.name` **37px**、`.fd-mode` **59px**（**超出顶栏 52px**）
+     · ⇒ `align-items:center` 居中后**内容溢出** ⇒ **视觉"撑开、歪七扭八"**（13 个元素分散在 8 个垂直位置）
+   ★ **正解（根治，非打补丁）**：
+     ① `.fd-toolbar` 显式设 `font-size:13px` + **`line-height:1`** ⇒ **行盒高度 = 内容高度**（不再被 16px 撑）
+     ② 所有直接子元素 `max-height` 收敛 ⇒ **任何子元素都不会超过顶栏高度**
+     ③ 输入框/按钮统一 `height` ⇒ **视觉对齐一条线**
+   ★ **一句话**：**不是"长文本撑开"，是"行高没管住"** —— 治标（限宽省略）不治本（行高）。
+   ══════════════════════════════════════════════════════════════════════════════════════ */
+.fd-toolbar{ font-size:13px; line-height:1; }
+.fd-toolbar > *{ max-height:34px; }
+.fd-toolbar .back,
+.fd-toolbar .name{ line-height:1; display:inline-flex; align-items:center; white-space:nowrap; }
+.fd-toolbar input,
+.fd-toolbar select{ height:28px; line-height:1; box-sizing:border-box; }
+.fd-toolbar .fd-btn{ height:30px; line-height:1; padding:0 12px; display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
+.fd-toolbar .fd-mode{ display:inline-flex; align-items:center; gap:4px; line-height:1; }
+.fd-toolbar .fd-mode .fd-btn{ height:28px; }
+.fd-toolbar .fd-tip{ line-height:1; display:inline-flex; align-items:center; }
+
+/* ══════════════════════════════════════════════════════════════════════════════════════
+   🎨 左栏画廊（控件库）视觉升级（颜如栅 2026-09-15 · 老路令「让画廊控件看起来布局更好更专业」）
+   --------------------------------------------------------------------------------------
+   ★ 目标：**分组清晰 · 控件项密度合理 · 图标与文字对齐 · 悬停/拖拽反馈明确**
+   ══════════════════════════════════════════════════════════════════════════════════════ */
+.fd-side-left{ width:224px; }
+.fd-side-left > .fd-lib{ padding:10px 10px 14px; }
+/* 分组标题（可折叠）*/
+.fd-lib .fd-grp-h{ display:flex; align-items:center; gap:6px; padding:7px 8px; margin:2px 0 6px;
+  font-size:11.5px; font-weight:600; color:var(--sub); letter-spacing:.3px;
+  background:var(--cream,#F7F6F2); border-radius:7px; cursor:pointer; user-select:none; }
+.fd-lib .fd-grp-h:hover{ background:var(--brand-soft,#E7F8F1); color:var(--brand); }
+.fd-lib .fd-grp-h .fd-grp-n{ margin-left:auto; font-weight:400; opacity:.7; font-size:10.5px; }
+/* 控件项：2 列网格（更专业、更省空间）*/
+.fd-lib .fd-ctl-grid{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
+.fd-lib .fd-ctl{ display:flex; align-items:center; gap:6px; padding:7px 8px; min-height:34px;
+  border:1px solid var(--line,#F0EFEC); border-radius:8px; background:var(--white); cursor:grab;
+  font-size:11.5px; color:var(--gray-3,#6b6b66); line-height:1.25; box-sizing:border-box;
+  transition:border-color .13s, background .13s, transform .13s; }
+.fd-lib .fd-ctl:hover{ border-color:var(--brand); background:var(--brand-soft,#E7F8F1); color:var(--brand); }
+.fd-lib .fd-ctl:active{ cursor:grabbing; transform:scale(.97); }
+.fd-lib .fd-ctl .ic{ font-size:14px; line-height:1; flex:0 0 auto; }
+.fd-lib .fd-ctl .tx{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+/* ══════════════════════════════════════════════════════════════════════════════════════
+   🎨 右栏属性面板视觉升级（颜如栅 2026-09-15 · 老路令「属性也优化些，布局合理、体验流畅、字体适中」）
+   --------------------------------------------------------------------------------------
+   ★ 目标：**分区清晰 · 行距舒展 · 标签与控件对齐 · 长面板可扫读**
+   ══════════════════════════════════════════════════════════════════════════════════════ */
+.fd-prop{ width:288px; padding:0; font-size:12px; line-height:1.5; }
+.fd-prop .p-head{ position:sticky; top:0; z-index:2; padding:10px 14px; background:var(--white);
+  border-bottom:1px solid var(--line); font-size:12.5px; font-weight:600; color:var(--ink); }
+.fd-prop .p-body{ padding:12px 14px 20px; }
+/* 分区标题（折叠）*/
+.fd-prop .p-sec-h{ display:flex; align-items:center; gap:6px; margin:14px 0 8px; padding-top:10px;
+  border-top:1px dashed var(--line); font-size:11.5px; font-weight:600; color:var(--brand); }
+.fd-prop .p-sec-h:first-child{ margin-top:0; padding-top:0; border-top:none; }
+.fd-prop .p-sec-h .hint{ margin-left:auto; font-weight:400; color:var(--sub); font-size:10.5px; }
+/* 表单行：标签 78px 右对齐 + 控件自适应（承老路"label 以中文字宽为基准"口径）*/
+.fd-prop .p-row{ display:flex; align-items:center; gap:8px; margin-bottom:9px; }
+.fd-prop .p-row > label{ flex:0 0 78px; text-align:right; font-size:11.5px; color:var(--sub); margin:0; }
+.fd-prop .p-row > :not(label){ flex:1 1 auto; min-width:0; }
+.fd-prop .p-row.p-col{ display:block; }
+.fd-prop .p-row.p-col > label{ display:block; text-align:left; flex:none; margin-bottom:4px; }
+.fd-prop input, .fd-prop select, .fd-prop textarea{ width:100%; padding:6px 9px; font-size:12px;
+  border:1px solid var(--line-2,#E0E0DC); border-radius:7px; box-sizing:border-box; outline:none;
+  transition:border-color .13s, box-shadow .13s; }
+.fd-prop input:focus, .fd-prop select:focus, .fd-prop textarea:focus{
+  border-color:var(--brand); box-shadow:0 0 0 2px var(--brand-soft,#E7F8F1); }
+.fd-prop .p-check{ display:flex; align-items:center; gap:6px; }
+.fd-prop .p-check input{ width:auto; flex:none; }
+.fd-prop .p-check label{ flex:1 1 auto; text-align:left; margin:0; }
+.fd-prop .p-btn{ width:100%; padding:7px 12px; border:1px solid var(--line-2); border-radius:7px;
+  background:var(--white); font-size:12px; cursor:pointer; }
+.fd-prop .p-btn:hover{ border-color:var(--brand); color:var(--brand); }

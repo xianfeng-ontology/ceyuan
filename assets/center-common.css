@@ -1,0 +1,189 @@
+/* 🔒 引入平台设计令牌（2026-09-22 掘其用 · 平台级修复：本文件用到 12 个 tokens.css 变量但未引入 ⇒ 变量缺失致背景/颜色异常）。依据 tokens.css 头注的既有引用范式。 */
+@import url(tokens.css);
+/* ═══════════════════════════════════════════════════════════
+   📐 center-common.css — 中心页公共设计系统（2026-08-29 抽取）
+   合并 material-center.css + packaging-center.css 重复部分（约定 25：共用组件复用禁复制）
+   用法：中心页 link 顺序 = portal.css → smart-entry.css → app-modal.css → center-common.css → 页面专属 css
+   涵盖：三区布局 / 左侧树 / 徽章 / 详情卡 / 按钮 / 表格 / 留痕 / toast / 空态 /
+         mini-btn / 详情页签(mc-tab) / 属性表单(attr-form) / 顶部40px / 页签 / ai-bar / 掩码
+   ═══════════════════════════════════════════════════════════ */
+body{background:var(--bg,#f5f6f8);margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+
+/* ── 页面三区 ── */
+.wrap{display:flex;height:calc(100vh - 52px)}
+.tree{width:320px;min-width:320px;background:#fafaf8;border-right:1px solid var(--gray-line,#e8e8e5);overflow-y:auto;padding:10px}
+.tree .grp{margin-bottom:12px}
+.tree .grp-h{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#555;padding:5px 8px;cursor:pointer;border-radius:6px}
+.tree .grp-h:hover{background:#f0f2f5}
+.tree .grp-h .cnt{background:#e8ecef;border-radius:10px;padding:0 7px;font-size:11px;color:#666;margin-left:auto}
+.tree .grp-h .ar{font-size:10px;color:#bbb}
+.tree .item{margin:2px 6px;padding:6px 9px;border-radius:8px;font-size:12.5px;color:#333;cursor:pointer;border:1px solid transparent}
+.tree .item:hover{background:#fff;border-color:var(--line,#e5e7eb)}
+.tree .item.on{background:#e6f1fb;border-color:var(--brand2,#185fa5)}
+.tree .item .t{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tree .item .s{font-size:11px;color:#999}
+.tree .item .u1{font-size:10px;color:#aaa;margin-top:1px}
+.tree .add-btn{width:100%;padding:8px;border-radius:8px;border:1px dashed #b8c9e0;background:none;color:var(--brand2,#185fa5);font-size:12.5px;cursor:pointer;margin-bottom:8px}
+.tree .add-btn:hover{background:var(--brand-soft,#e6f1fb)}
+/* 🌿 分类导航树（2026-09-01 从 material-center 内嵌提升为共用组件·约定25：大类标题/子项/计数统一 12px，防页面各自默认 16px 过大） */
+.mc-tree{margin-top:6px;border-top:1px dashed #e8e8e5;padding-top:6px;max-height:46vh;overflow-y:auto}
+.mc-tree-item{display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:7px;cursor:pointer;font-size:12px;color:#444}
+.mc-tree-item:hover{background:#f3f7f5}
+.mc-tree-item.on{background:#e6f0fa;color:#185fa5;font-weight:600}
+.mc-tree-item .cnt{font-size:10px;color:#6b7280;background:#f1efe8;border-radius:8px;padding:0 6px;margin-left:auto}
+.mc-tree-item.on .cnt{background:#dbe8f5;color:#185fa5}
+.mc-tree-type-h{display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:7px;cursor:pointer;font-size:12px;font-weight:600;color:#333}
+.mc-tree-type-h:hover{background:#f3f7f5}
+.mc-tree-type-h .cnt{font-size:10px;color:#6b7280;background:#f1efe8;border-radius:8px;padding:0 6px;margin-left:auto}
+.mc-tree-type-h .arr{font-size:10px;color:#bbb;flex-shrink:0}
+.mc-tree-cats{padding-left:14px}
+.mc-tree-cats .mc-tree-item{font-weight:400;font-size:11.5px}
+.main{flex:1;overflow-y:auto;padding:16px 20px}
+
+/* ── 徽章（状态语义色 · 设计系统统一管理） ── */
+.badge{font-size:11px;padding:2px 9px;border-radius:10px;font-weight:600}
+.bd-draft{background:#f1efe8;color:#5f5e5a}.bd-pending{background:#fde8c4;color:#854f0b}
+.bd-reviewed{background:#e6f0fa;color:var(--brand2,#185fa5)}.bd-enabled,.bd-approved{background:#eaf3de;color:#1d6b45}
+.bd-rejected{background:#fcebeb;color:#a32d2d}.bd-disabled{background:#e5e7eb;color:var(--sub,#6b7280)}
+
+/* ── 投料角色徽章（蓝本 v2 P1-5 2026-09-06 · 语义类独立，禁复用 bd-* 状态色）
+    主料🟢/辅料🔵/敏感料🟠/未标灰；色值走令牌（无令牌则 hex 兜底）；hover ⓘ 释义 tooltip ── */
+.feed-main{background:#dcfce7;color:#166534;border:1px solid #bbf7d0}
+.feed-sub{background:#dbeafe;color:#1e40af;border:1px solid #bfdbfe}
+.feed-sens{background:#ffedd5;color:#9a3412;border:1px solid #fed7aa}
+.feed-none{background:#f3f4f6;color:#6b7280;border:1px solid #e5e7eb}
+.feed-badge{display:inline-flex;align-items:center;gap:3px;padding:1px 9px 1px 7px;border-radius:11px;font-size:11px;font-weight:600;line-height:1.7;white-space:nowrap}
+.feed-badge .fb-i{font-style:normal;font-size:10px;opacity:.85}
+.feed-badge .fb-q{cursor:help;font-size:10px;opacity:.8;color:inherit}
+.feed-badge:hover .fb-q{opacity:1}
+
+/* ── 详情卡 ── */
+.detail{background:#fff;border:1px solid var(--gray-line,#e8e8e5);border-radius:12px;padding:16px}
+.d-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.d-h .code{font-size:11px;color:var(--brand2,#185fa5);background:#e6f1fb;padding:2px 8px;border-radius:10px}
+.d-h .btn{min-height:30px}
+.sec{margin:12px 0}
+.sec-h{font-size:12px;font-weight:600;color:#555;margin-bottom:6px;border-bottom:1px solid #f0efec;padding-bottom:4px}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.acts .btn{padding:6px 14px;border-radius:8px;font-size:12.5px;cursor:pointer;border:none;min-height:30px}
+.acts .btn:hover{filter:brightness(1.08)}
+.acts .btn.p{background:var(--brand,#0f6e56);color:#fff}.acts .btn.b{background:var(--brand2,#185fa5);color:#fff}
+.acts .btn.g{background:#f0f2f5;color:#555;border:1px solid var(--line,#e0e0dc)}.acts .btn.r{background:#fff;color:#c0392b;border:1px solid #e8b4b4}
+.acts .btn.w{background:#f59e0b;color:#fff}
+.prop{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.prop label{font-size:10.5px;color:var(--sub,#6b7280);display:block;margin-bottom:2px}
+.prop .pv{font-size:12.5px;padding:6px 9px;border:1px solid var(--line,#e5e7eb);border-radius:7px;background:#f6f7f9;min-height:16px}
+.prop .full{grid-column:1/-1}
+table.sp{margin:0;border-collapse:collapse;width:100%;font-size:12px}
+table.sp th{background:#f0faf5;color:var(--brand-deep,#0f6e4a);padding:6px 8px;text-align:left;font-size:11.5px}
+table.sp td{border-bottom:1px solid #f1f3f5;padding:5px 8px}
+.trace{font-size:11.5px;color:#666;padding:4px 0;border-bottom:1px dashed #f0efec}
+.toast-p{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1f2937;color:#fff;padding:8px 18px;border-radius:8px;font-size:12.5px;z-index:999;display:none}
+.alert-warn{background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:8px 12px;font-size:12.5px;color:#b91c1c;margin-bottom:8px}
+.mc-empty{color:#aaa;font-size:13px;padding:24px;text-align:center}
+
+/* ── 小按钮（表格内行操作） ── */
+.mini-btn{display:inline-flex;align-items:center;justify-content:center;min-height:26px;padding:2px 10px;margin:0 2px;
+  font-size:11.5px;color:#444;background:#f4f6f8;border:1px solid var(--line,#e0e0dc);border-radius:7px;cursor:pointer;white-space:nowrap}
+.mini-btn:hover{background:#e9edf1;border-color:#c9cfd6}
+.mini-btn:active{background:#dde3e8}
+.mini-btn[disabled]{opacity:.45;cursor:not-allowed}
+
+/* ── 详情页标签（mc-tab 体系 · 与顶部 view-tab 同视觉） ── */
+.mc-tabs{display:flex;gap:4px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--gray-line,#e8e8e5);margin-bottom:12px}
+.mc-tab{padding:5px 14px;border-radius:14px;font-size:12px;background:#f1efe8;color:#5f5e5a;cursor:pointer;border:none;text-decoration:none;display:inline-block}
+.mc-tab:hover{background:#e8e6de}
+.mc-tab.on{background:var(--brand,#0f6e56);color:#fff;font-weight:600}
+.mc-tab .cnt{font-size:10px;background:rgba(0,0,0,.08);border-radius:8px;padding:0 5px;margin-left:4px}
+.mc-tab.on .cnt{background:rgba(255,255,255,.25)}
+.mc-tab .tabno{font-size:9.5px;font-family:monospace;background:rgba(15,110,86,.12);color:var(--brand-deep,#0f6e4a);border-radius:4px;padding:0 4px;margin-left:6px;vertical-align:1px}
+.mc-tab.on .tabno{background:rgba(255,255,255,.28);color:#fff}
+.mc-pane{display:none}
+.mc-pane.on{display:block}
+
+/* ── 子页签（pane-tab：视图内二级切换 · 与顶部 view-tab 同视觉） ── */
+.pane-tab{display:inline-flex;align-items:center;gap:4px;padding:4px 14px;border-radius:14px;font-size:12px;background:#f1efe8;color:#5f5e5a;cursor:pointer;text-decoration:none;white-space:nowrap;border:none}
+.pane-tab:hover{background:#e8e6de}
+.pane-tab.on{background:var(--brand,#0f6e56);color:#fff;font-weight:600}
+.pane-tab .cnt{font-size:10px;background:rgba(0,0,0,.12);border-radius:8px;padding:0 6px;margin-left:2px}
+.pane-tab.on .cnt{background:rgba(255,255,255,.25)}
+
+/* ── 属性表单（attr-form：详情页内编辑网格 + 弹窗小表单） ── */
+.attr-form{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.attr-form .fw{grid-column:1/-1}
+.attr-form label{font-size:11px;color:var(--sub,#6b7280);display:block;margin-bottom:3px}
+.attr-form input,.attr-form select,.attr-form textarea{padding:6px 9px;border:1px solid var(--line,#e0e0dc);border-radius:7px;font-size:12.5px;width:100%;box-sizing:border-box}
+.attr-form textarea{min-height:56px}
+
+/* ── 双列横向小表单（f-grid：d800 弹窗 + 字段少时用；与主弹窗 1280 横向布局一致：label 左 控件右，老路 2026-08-30） ── */
+.f-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;align-items:center}
+.f-grid > div{display:flex;align-items:center;min-width:0;height:36px}
+.f-grid .fw{grid-column:1/-1}
+.f-grid > div > label{width:80px;flex-shrink:0;font-size:11px;color:var(--sub,#6b7280);text-align:right;padding-right:6px;line-height:1.3;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f-grid label .req{color:#dc2626}
+.f-grid input,.f-grid select,.f-grid textarea{padding:3px 9px;border:1px solid var(--line,#e0e0dc);border-radius:7px;font-size:12.5px;width:100%;box-sizing:border-box;height:30px;flex:1;min-width:0;color:var(--ink,#1f2937);background:#fff;outline:none}
+.f-grid input:focus,.f-grid select:focus,.f-grid textarea:focus{border-color:var(--brand,#0f6e56);box-shadow:0 0 0 2px var(--brand-soft,#e7f8f1)}
+.f-grid textarea{height:60px;min-height:60px;line-height:1.6;resize:vertical}
+.f-grid .ast-wrap{flex:1;min-width:0;display:flex;align-items:center;gap:2px;height:30px}
+.f-grid .ast-wrap input,.f-grid .ast-wrap select{flex:1}
+
+/* ── 顶部（40px 三段式） ── */
+.top{display:flex;align-items:center;gap:12px;height:40px;padding:0 10px;background:#fff;border-bottom:1px solid var(--gray-line,#e8e8e5);position:sticky;top:0;z-index:50}
+.top .tp-left{width:430px;flex-shrink:0;min-width:0}
+.top .tp-left .tp-theme{font-size:15px;font-weight:700;color:var(--ink,#1b3a5c);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .tp-left .tp-sub{font-size:10px;color:var(--sub,#999);line-height:1.4;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .view-tabs{display:flex;gap:4px;flex:1;min-width:0;justify-content:flex-start}
+.top .view-tab{padding:4px 14px;border-radius:14px;font-size:12px;background:#f1efe8;color:#5f5e5a;cursor:pointer;border:none;text-decoration:none;white-space:nowrap}
+.top .view-tab:hover{background:#e8e6de}
+.top .view-tab.on{background:var(--brand,#0f6e56);color:#fff;font-weight:600}
+.top .view-tab .tabno{font-size:9.5px;font-family:monospace;background:rgba(255,255,255,.3);border-radius:4px;padding:0 4px;margin-left:4px}
+.top .top-acts{display:flex;gap:6px;align-items:center;flex-shrink:0}
+.top .top-acts .mini-btn{min-height:30px}
+
+/* ── 上下游导航 chip（数据驱动 app_defs.upstream/downstream） ── */
+.top .view-tabs .nav-chip{display:inline-flex;align-items:center;gap:3px;padding:4px 12px;border-radius:14px;font-size:12px;cursor:pointer;border:1px solid var(--brand2,#185fa5);text-decoration:none;white-space:nowrap;background:#eef4fb;color:var(--brand2,#185fa5)}
+.top .view-tabs .nav-chip:hover{background:#e0ebf7}
+.top .view-tabs .nav-chip.up{border-color:#0f6e56;background:#eaf3ee;color:#0f6e56}
+.top .view-tabs .nav-chip.up:hover{background:#dcefe5}
+.top .view-tabs .nav-chip.down{border-color:#b4690e;background:#fdf3e3;color:#b4690e}
+.top .view-tabs .nav-chip.down:hover{background:#fbe8cf}
+
+/* ── 顶部 40px 三段式 AppShell（.pc-top.lc-top · 2026-09-02 A4 收口：从各中心页内嵌 <style> 抽到共享链，杜绝双份样式源漂移） ── */
+.pc-top.lc-top{height:40px;display:flex;align-items:center;gap:14px;padding:0 14px;background:var(--card,#fff);border-bottom:1px solid var(--line,#e5e7eb);box-sizing:border-box}
+.pc-top.lc-top .lc-top-title{font-size:14px;font-weight:700;color:var(--ink,#1f2937);white-space:nowrap}
+.pc-top.lc-top .lc-top-sub{font-size:11px;color:var(--sub,#6b7280);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pc-top.lc-top .lc-top-nav{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.pc-top.lc-top .lc-top-nav a{font-size:11.5px;color:var(--brand2,#185fa5);text-decoration:none;padding:4px 10px;border-radius:14px;background:var(--brand2-soft,#e6f0fa);white-space:nowrap}
+.pc-top.lc-top .lc-top-nav a:hover{background:#d3e5f8}
+@media(max-width:900px){.pc-top.lc-top .lc-top-sub{display:none}}
+
+/* ── 弹窗（共享 .se-dlg 基础；尺寸档位由 app-modal.css 管，此处负责显示与通用部件） ── */
+.se-dlg:not(.on){position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:999;display:flex;align-items:center;justify-content:center}
+.se-dlg:not(.on) .db{background:#fff;border-radius:14px;padding:0}
+.se-dlg:not(.on) .dt{display:flex;align-items:center;gap:8px;padding:10px;border-bottom:1px solid var(--gray-line,#e8e8e5);font-size:14px;font-weight:600}
+.se-dlg:not(.on) .dx{margin-left:auto;background:none;border:none;font-size:16px;cursor:pointer;color:#999}
+.se-dlg:not(.on) .dx:hover{color:#333}
+.se-dlg .db-body{padding:10px}
+
+/* ── AI 辅助录入条 canonical（2026-09-03 全库统一标准 · 替换旧 .ai-bar） ── */
+.ff-ai-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 14px;padding:10px 12px;background:linear-gradient(90deg,#FDF3E3,#FAEEDA);border:1px solid #F0E0BE;border-radius:10px}
+.ff-ai-bar .ff-ai-t{font-size:12px;font-weight:500;color:#8A6116;margin-right:4px}
+.ff-ai-bar button{font-family:inherit}
+.ff-ai-bar .ai-btn{padding:6px 14px;border:none;border-radius:8px;cursor:pointer;font-size:12px;color:#fff;background:#B08628;transition:all .15s}
+.ff-ai-bar .ai-btn.b{background:var(--brand2,#1d4ed8)}
+.ff-ai-bar .ai-btn.c{background:var(--success,#2e7d32)}
+.ff-ai-bar .ai-btn:hover{background:#8A6116}
+.ff-ai-bar .ai-btn.b:hover{background:#1e40af}
+.ff-ai-bar .ai-btn.c:hover{background:#256628}
+.ff-ai-bar button.ff-ai-on{box-shadow:inset 0 0 0 2px #fff, 0 0 0 2px rgba(0,0,0,.22)}
+.ff-ai-bar .ff-ai-note{font-size:10.5px;color:#8A6116;margin-left:auto}
+.ast-wrap{display:flex;gap:4px;align-items:center}
+.ast-wrap input,.ast-wrap select{flex:1}
+.ast-wrap .ast-btn{width:28px;height:34px;border:1px solid #E8E8E5;border-radius:6px;background:#fff;cursor:pointer;font-size:12px;flex-shrink:0}
+
+/* ── 受控版本卡片 ── */
+.qual-card{border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:#fbfcfe}
+.qual-card .qh{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+
+/* ── 掩码占位（敏感字段无权限） ── */
+.masked{color:var(--sub,#999);letter-spacing:2px;font-family:monospace}

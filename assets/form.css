@@ -1,0 +1,865 @@
+/* 🔒 引入平台设计令牌（2026-09-22 掘其用 · 平台级修复：本文件用到 12 个 tokens.css 变量但未引入 ⇒ 变量缺失致背景/颜色异常）。依据 tokens.css 头注的既有引用范式。 */
+@import url(tokens.css);
+.doc-paper{width:210mm;height:297mm;max-height:297mm;overflow-y:auto;background:var(--white);box-shadow:0 2px 14px rgba(0,0,0,.14);padding:18mm 16mm;box-sizing:border-box;margin:20px auto;scrollbar-width:thin}.doc-paper::-webkit-scrollbar{width:8px}.doc-paper::-webkit-scrollbar-thumb{background:#C9C6BC;border-radius:4px}@media print{.doc-paper{width:auto;height:auto;max-height:none;overflow:visible;box-shadow:none;padding:0;margin:0}}
+
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#f5f6f8;color:#2C2C2A;padding:20px}
+.wrap{max-width:1000px;margin:0 auto}
+/* ══════════════════════════════════════════════════════════════════════════════════════
+   🔧 DM-S6 · **修"页头被挤成左上角窄条"**（颜如栅 2026-09-14 · 承老路「这些 form 表单都犯了一个毛病：
+      `<div class="top"><h1>…</h1>…</div>` 布局上的毛病。**这个单独跑出来了，其他的被挤到右侧**」）
+   --------------------------------------------------------------------------------------
+   ★★ **根因（真浏览器实测 · 双证）**：
+      · `form.php` 同时加载 `center-common.css` + `form.css`，**两者都定义了 `.wrap`**：
+        · `center-common.css:11` → `.wrap{display:flex;height:calc(100vh - 52px)}`  ← **给【中心页】用**（左树 320 + 右内容）
+        · `form.css:5`           → `.wrap{max-width:1000px;margin:0 auto}`        ← **给【表单页】用**（竖向：页头 + 主体）
+      · **`center-common.css` 后加载 ⇒ 它的 `display:flex` 胜出** ⇒ `.wrap` 变成 `flex-direction:row`（默认）
+        ⇒ **`.top`（页头）与 `.biz`/`.master-split`（主体）被排成【左右并排】**
+        ⇒ 实测：`.top` 只有 **144px**（内容撑开的宽度）挤在左上角，**主体 1241px 占到右边** —— 正是老路描述的现象。
+   ★★ **修法**：在 `form.css`（**页面专属 css · 契约位在 center-common 之后**）**显式声明表单页的 `.wrap` 语义**：
+      **竖向排列 ⇒ `display:block`**（不是 flex）⇒ 页头独占整行、主体在其下。
+      ⚠️ 用 `display:block` 而非 `flex-direction:column`：**更彻底**（表单页根本不需要 flex 容器），
+         且**不引入 flex 的任何副作用**（如 `height:calc(100vh-52px)` 仍是 center-common 给的 —— 下面一并归位）。
+   ★★ **同批修正 `height`**：`center-common` 的 `height:calc(100vh - 52px)` 是"中心页撑满视口的滚动体"语义，
+      **表单页不适用**（表单页应随内容自然增高、由 body 滚动）⇒ 一并归位为 `auto`。
+   ══════════════════════════════════════════════════════════════════════════════════════ */
+.wrap{display:block;height:auto;min-height:0}
+/* 页头整宽（防未来再被任何 flex 父容器挤成窄条） */
+.wrap > .top{ width:100%; flex:0 0 100%; box-sizing:border-box; }
+.top{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.top h1{font-size:17px;font-weight:500}
+.top .back{font-size:12px;color:var(--brand2);text-decoration:none}
+.card{background:var(--white);border-radius:12px;padding:20px;margin-bottom:14px;border:1px solid #E8E8E5}
+.card h2{font-size:13px;font-weight:500;color:var(--gray-4);margin-bottom:12px;padding-bottom:8px;border-bottom:1px solid #F0EFEC}
+/* 📐 响应式表单栅格（老路定版：PC 4 列 / 平板 2 列 / 手机 1 列；宽控件 span 2-3 格；大组件整行）
+   —— 容器留白：grid 不贴边；行高统一 minmax(58px,auto)：2 格高( h-2 )控件与 2 个单行等高（左2右1/左1右2） */
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:2px 6px}
+.grid .full{grid-column:1/-1}
+.grid>div{display:flex;flex-direction:column}
+/* v2 模板网格容器：老 flex 模板不受影响（无 .f-grid 时 cell 保持 flex 定宽）
+   —— 精确等高公式（老路）：多行总高 = (label+单行框)×2 + 行距
+      --lb-h:label 占高 18px / --in-h:单行控件 36px / --gap:12px / --row-h:单行格 54px
+      h-2 textarea 高 = 2×54 + 12 − 18 = 102px → cell 高 120 = 2×54+12 ✅ */
+.f-grid{
+  --lb-h:18px; --in-h:36px; --gap:12px;
+  --row-h: calc(var(--lb-h) + var(--in-h));
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap);align-items:start;
+  grid-auto-rows:minmax(var(--row-h),auto);padding:2px 6px;
+}
+.f-grid .field-label{display:block;font-size:11.5px;line-height:16px;margin-bottom:0;height:var(--lb-h);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.f-grid input.inp,.f-grid select.sel{height:var(--in-h);box-sizing:border-box}
+.f-grid>.f-ctl-cell .field{margin:0;gap:0}
+.f-grid>.f-ctl-cell{flex:0 0 auto !important;min-width:0 !important;grid-column:span 1;grid-row:span 1}
+.f-grid>.f-ctl-cell.w-2{grid-column:span 2}
+.f-grid>.f-ctl-cell.w-3{grid-column:span 3}
+.f-grid>.f-ctl-cell.w-full{grid-column:1/-1}
+/* 等高：h-2 = 占 2 行（多行文本 2×2 默认），多行总高 = 2×单行格 + 行距 */
+.f-grid>.f-ctl-cell.h-2{grid-row:span 2;display:flex;flex-direction:column}
+.f-grid>.f-ctl-cell.h-2>.field{flex:1;display:flex;flex-direction:column}
+.f-grid>.f-ctl-cell.h-2>.field textarea,.f-grid>.f-ctl-cell.h-2 textarea{flex:0 1 auto;height:calc(var(--row-h) * 2 + var(--gap) - var(--lb-h));min-height:0;resize:vertical;box-sizing:border-box}
+.f-grid>.f-ctl-cell.h-2 .field-label,.f-grid>.f-ctl-cell.h-2 label{flex-shrink:0}
+/* ══════════════════════════════════════════════════════════════════════════
+   🔴 DM-S5-③：v2 路径（form.php 的 .f-row + .f-ctl-cell）宽度排布【成套 4 件】
+   ──────────────────────────────────────────────────────────────────────────
+   根因（实测）：设计器产物每控件各包一层 .f-row，而其运行时【无任何 flex/grid 定义】
+     （唯一定义 `form-designer.css:41` 被 `.fd-canvas` 限定，且该文件【不在 v2 运行时链上】）
+     ⇒ 父是 block、子却写 flex 子项属性 ⇒ 排布完全失效 ⇒ 每控件独占一行（实测宽 1286px）
+   依据：v2 第 7 篇 L169「满行排布无空位」+ L186「单行凑 4 列满行」
+   同构：与设计器画布 `form-designer.css:41` **完全对齐**（设计器里看到的 = 运行时得到的）
+   作用域：**双重限定 `.form-sections .f-row` / `.f-section .f-row`**
+     —— 设计器产物恒在此内（落库实测）；避免外溢到 contracts.css 的另一套 .f-row 语义
+   ⚠️ 禁碰：master 路径（`.f-grid`）零改动；不改宽度映射表语义；零 DDL
+   ══════════════════════════════════════════════════════════════════════════ */
+/* ① .f-row 设 4 列 grid（与 form-designer.css:41 同构） */
+.form-sections .f-row,
+.f-section .f-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start;grid-auto-rows:minmax(58px,auto)}
+/* ② 宽度类 → grid-column:span N（补 .w-1 —— 全库零定义，属死类；1/3 与 1/4 都映射到 w-1） */
+.form-sections .f-row>.f-ctl-cell,
+.f-section .f-row>.f-ctl-cell{grid-column:span 1;grid-row:span 1;min-width:0}
+.form-sections .f-row>.f-ctl-cell.w-1,
+.f-section .f-row>.f-ctl-cell.w-1{grid-column:span 1}
+.form-sections .f-row>.f-ctl-cell.w-2,
+.f-section .f-row>.f-ctl-cell.w-2{grid-column:span 2}
+.form-sections .f-row>.f-ctl-cell.w-3,
+.f-section .f-row>.f-ctl-cell.w-3{grid-column:span 3}
+.form-sections .f-row>.f-ctl-cell.w-full,
+.f-section .f-row>.f-ctl-cell.w-full{grid-column:1/-1}
+/* ③ 多行占 2 行高（h-2）—— 与 .w-* 同病：运行时本无定义 ⇒ 不去则"多行占 2 行高"失效 */
+.form-sections .f-row>.f-ctl-cell.h-2,
+.f-section .f-row>.f-ctl-cell.h-2{grid-row:span 2;display:flex;flex-direction:column}
+.form-sections .f-row>.f-ctl-cell.h-2>.field,
+.f-section .f-row>.f-ctl-cell.h-2>.field{flex:1;display:flex;flex-direction:column}
+.form-sections .f-row>.f-ctl-cell.h-2 textarea,
+.f-section .f-row>.f-ctl-cell.h-2 textarea{flex:0 1 auto;height:calc(var(--row-h) * 2 + var(--gap) - var(--lb-h));min-height:0;resize:vertical;box-sizing:border-box}
+.form-sections .f-row>.f-ctl-cell.h-2 .field-label,
+.f-section .f-row>.f-ctl-cell.h-2 .field-label{flex-shrink:0}
+/* ④ 窄屏响应式（与 form-designer.css:50-51 同构，避免"设计器 2 列 / 运行时仍 4 列"的错位） */
+@media(max-width:1279px){.form-sections .f-row,.f-section .f-row{grid-template-columns:repeat(2,minmax(0,1fr))}.form-sections .f-row>.f-ctl-cell.w-3,.f-section .f-row>.f-ctl-cell.w-3{grid-column:span 2}}
+@media(max-width:640px){.form-sections .f-row,.f-section .f-row{grid-template-columns:1fr}.form-sections .f-row>.f-ctl-cell,.f-section .f-row>.f-ctl-cell{grid-column:1/-1}}
+/* ══════════════════════════════════════════════════════════════════════════
+   🔴 DM-S6-宽度③（颜如栅 2026-09-14）· 外层容器【防反推】显式宽度
+   --------------------------------------------------------------------------
+   实测（真浏览器 · 运行页 f-dms5br-probe · 修 fromLegacy 内联 flex 之后）：
+     .f-row 已是 grid，但【行宽仅 387–433px】、4 列被压成 99px/格
+     ⇒ 控件实测 INPUT.inp = 51px（"显示总是异常"的第二个成因）。
+   根因：`.f-section` 是 <fieldset> ⇒ min-width 计算值 = min-content；
+         `.form-sections` 亦无显式宽度 ⇒ 整链被【最内层内容反推】。
+   口径：与 form.php L1050-1056 的 .am-frag 各环同法 —— 逐级显式声明宽度，
+         让 .f-row 的 4 列 grid 拿到【确定的可分配宽度】。
+   作用域：仅 v2/fromLegacy 布局产物（.form-sections/.f-section）⇒ 不涉 master .f-grid。
+   ══════════════════════════════════════════════════════════════════════════ */
+.form-sections,
+.f-section{width:100%;max-width:100%;min-width:0}
+.form-sections>.f-section{width:100%}
+/* ══════════════════════════════════════════════════════════════════════════════════
+   🏷 DM-S6 · 【横向标签】= 老路「1 分 label + 2 分输入」的落地（颜如栅 2026-09-14）
+   ----------------------------------------------------------------------------------
+   ★★ 学自大逻辑（只读侦察）：其「表单域」内部 = 【标签区】+【输入区】两个独立区域各自设宽
+      —— 标签区独立宽度（实测 `width: calc(110px)`）、输入区 `flex` 吃剩余。
+   ★★ 我方问题（实测）：`.field` 被 `controls.css:139` 设为 **column（label 上/输入下）**，
+      **无任何规则改回 row** ⇒ `labelPos:'row'`（横向）**永远达不成**，label 宽度也就无从谈起。
+   ★★ 本处：给"表单区"内的 `.field` 补【横向】默认（label 左 / 输入右），并让标签宽度生效：
+      · 默认（不加类）⇒ **横向**：label 左（flex:0 0 auto / 可被 `labelWidth` 覆盖）、输入 `flex:1`
+      · `.wrap.f-label-col` ⇒ **纵向**（label 上 / 输入下）—— 既有开关保留
+   ══════════════════════════════════════════════════════════════════════════════════ */
+.form-sections .f-row>.f-ctl-cell>.field,
+.f-section .f-row>.f-ctl-cell>.field,
+.form-sections .f-grid>.f-ctl-cell>.field{
+  /* 🏷 老路口径③「**控件紧贴 label**」⇒ `.field` 内部 gap 归零（label 与输入框之间不留缝） */
+  display:flex;flex-direction:row;align-items:center;gap:0;min-width:0;
+}
+.form-sections .f-row>.f-ctl-cell>.field>.field-label,
+.f-section .f-row>.f-ctl-cell>.field>.field-label,
+.form-sections .f-row>.f-ctl-cell>.field>label,
+.f-section .f-row>.f-ctl-cell>.field>label{
+  /* 🏷 DM-S6 · label 宽度契约（老路 2026-09-14 定稿 · 颜如栅落地）
+     ══════════════════════════════════════════════════════════════════════════
+     ★★ 老路原话（定稿）：「**label 的宽度统一为 80px，文字在标签容器中居右。控件紧贴 label。
+        label+控件的宽度，可以占行宽的 1/4，1/3, 1/2，或整行。这样布局就方便整齐了。**」
+     ★★ 四要素：
+        ① 宽度统一 **80px**（固定占位 ⇒ 同行标签天然对齐）
+        ② 文字 **居右**（`text-align:right` ⇒ 标签紧贴输入框，视觉成对）
+        ③ 控件 **紧贴 label**（去 gap ⇒ 见下方 `.field{gap:0}`）
+        ④ **label + 控件 = 一个整体**，整体占行宽的 **1/4 ｜ 1/3 ｜ 1/2 ｜ 整行**
+           ⇒ 这正是既有宽度档位（`1/4=g3`｜`1/3=g4`｜`1/2=g6`｜`1/1=g12`）—— **档位 = 整体宽度** ✅
+     ★★ 注：上一条按"4 字=48px"落地系对"占位"的理解偏差 ⇒ **本条为定稿口径，48px 已被 80px 覆盖**。 */
+  flex:0 0 80px;width:80px;min-width:80px;max-width:80px;
+  text-align:right;padding-right:4px;
+}
+/* 输入类元素吃剩余宽度（横向布局的关键） */
+.form-sections .f-row>.f-ctl-cell>.field>input,
+.form-sections .f-row>.f-ctl-cell>.field>select,
+.form-sections .f-row>.f-ctl-cell>.field>textarea,
+.form-sections .f-row>.f-ctl-cell>.field>.ast-wrap,
+.form-sections .f-row>.f-ctl-cell>.field>.f-smart-wrap,
+.form-sections .f-row>.f-ctl-cell>.field>.f-ds-wrap,
+.f-section .f-row>.f-ctl-cell>.field>input,
+.f-section .f-row>.f-ctl-cell>.field>select,
+.f-section .f-row>.f-ctl-cell>.field>textarea{
+  flex:1 1 auto;min-width:0;
+}
+/* h-2（多行文本 2×2）：仍走纵向大格 —— 高布局下横向无意义 */
+.form-sections .f-row>.f-ctl-cell.h-2>.field,
+.f-section .f-row>.f-ctl-cell.h-2>.field{flex-direction:column;align-items:stretch}
+/* ══════════════════════════════════════════════════════════════════════════════════
+   🧮 DM-S6 · 12 分栅格契约（运行页 · 颜如栅 2026-09-14 · 老路授权改契约）
+   ----------------------------------------------------------------------------------
+   ★★ 契约本义：「4 列也是 12 列的原型。一分宽度的 label 对应 2 分宽度的输入框。4 列，正好对应 12 分。」
+      ⇒ 单元 = label 1 分 + 输入 2 分 = 3 分；一行 4 单元 = 12 分。
+   ★★ 档位→分（精确）：1/4→3 ｜ 1/3→4 ｜ 1/2→6 ｜ 2/3→8 ｜ 3/4→9 ｜ 1/1→12
+   ★★ 双轨兼容（老路：「其他已设计好的 APP 暂不动，遇到一个改一个」）：
+      · 旧类名 `w-1/w-2/w-3/w-full` ⇒ **语义原样保留**（既有表单零影响）
+      · 新类名 `g3/g4/g6/g8/g9/g12` + 行类 `grid12` ⇒ 走 12 分栅格（新契约）
+   ══════════════════════════════════════════════════════════════════════════════════ */
+.form-sections .f-row.grid12,
+.f-section .f-row.grid12,
+.f-row.grid12{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:12px;align-items:start}
+.form-sections .f-row.grid12>.f-ctl-cell,
+.f-section .f-row.grid12>.f-ctl-cell,
+.f-row.grid12>.f-ctl-cell{grid-column:span 3;min-width:0}   /* 缺省 = 1/4 = 3 分 */
+.form-sections .f-row.grid12>.f-ctl-cell.g3,.f-section .f-row.grid12>.f-ctl-cell.g3,.f-row.grid12>.f-ctl-cell.g3{grid-column:span 3}
+.form-sections .f-row.grid12>.f-ctl-cell.g4,.f-section .f-row.grid12>.f-ctl-cell.g4,.f-row.grid12>.f-ctl-cell.g4{grid-column:span 4}
+.form-sections .f-row.grid12>.f-ctl-cell.g6,.f-section .f-row.grid12>.f-ctl-cell.g6,.f-row.grid12>.f-ctl-cell.g6{grid-column:span 6}
+.form-sections .f-row.grid12>.f-ctl-cell.g8,.f-section .f-row.grid12>.f-ctl-cell.g8,.f-row.grid12>.f-ctl-cell.g8{grid-column:span 8}
+.form-sections .f-row.grid12>.f-ctl-cell.g9,.f-section .f-row.grid12>.f-ctl-cell.g9,.f-row.grid12>.f-ctl-cell.g9{grid-column:span 9}
+.form-sections .f-row.grid12>.f-ctl-cell.g12,.f-section .f-row.grid12>.f-ctl-cell.g12,.f-row.grid12>.f-ctl-cell.g12{grid-column:1/-1}
+/* ══════════════════════════════════════════════════════════════════════════════════
+   📐 DM-S6 · 4 档断点 + 每档宽度覆盖（颜如栅 2026-09-14 · 承老路「下一步做 ②」）
+   ----------------------------------------------------------------------------------
+   ★★ 断点【学自大逻辑】（只读侦察其「动态宽度」弹窗，实测原文）：
+        📱 手机   <768px   ｜ 📱 平板竖 <992px ｜ 📱 平板横 <1200px ｜ 💻 显示器 >1200px
+      ⇒ 原我方只有 1279/640 两档 ⇒ **补成同构 4 档**（且保留旧档规则不动 ⇒ 旧表单零影响）。
+   ★★ 每档覆盖（= 它的"每项独立响应式"）：控件可设 `widthXs/widthSm/widthMd/widthLg`（**12 分制分数**，
+      我方超越点：用栅格分数而非百分比 ⇒ 同排仍天然对齐）。缺省 ⇒ 继承主 `width`。
+   ★★ 生效范围：**仅 `grid12` 行**（打标表单）⇒ 旧表单不受影响。
+   ══════════════════════════════════════════════════════════════════════════════════ */
+/* 默认（lg 桌面 ≥1200）：主分数即 lg ⇒ 上面 g* 规则已覆盖，此处仅示意 */
+/* ══════════════════════════════════════════════════════════════════════════════════
+   📐 DM-S6 · **全局响应式策略**（老路 2026-09-14 定稿规格表 · 颜如栅落地）
+   ----------------------------------------------------------------------------------
+   ★★ 老路规格表原文：
+        「**>1200px（1/4）对应 1280 ｜ ≤1200px 1/3 对应 960 ｜ ≤992px 1/2 对应 768 ｜ ≤768px 整行 对应 400 以下**」
+   ★★ 语义：**断点到达 ⇒ 所有字段【整体换档】**（全局策略，无需逐控件设）；
+      右侧"对应值"= 该档的**表单设计宽度**（1280 主编辑弹窗 / 960 / 768 / ≤400 手机）。
+   ★★ 承接：12 分栅格 ⇒ 1/4=3分 ｜ 1/3=4分 ｜ 1/2=6分 ｜ 整行=12分（**同档内仍天然对齐**）；
+      label 恒 **80px 居右 + 紧贴**（老路定稿）。
+   ★★ 实测校验（标准 1280 弹窗）：1/4 栏 = 316px ⇒ 80px label + **236px 输入** ⇒ 完全够用 ✓
+   ══════════════════════════════════════════════════════════════════════════════════ */
+.f-row.grid12>.f-ctl-cell{grid-column:span 3}              /* >1200：1/4（表单 1280） */
+@media(max-width:1200px){
+  .f-row.grid12>.f-ctl-cell{grid-column:span 4}            /* ≤1200：1/3（表单 960） */
+  .f-row.grid12>.f-ctl-cell.xs12,.f-row.grid12>.f-ctl-cell.sm12,.f-row.grid12>.f-ctl-cell.md12{grid-column:1/-1}
+}
+@media(max-width:992px){
+  .f-row.grid12>.f-ctl-cell{grid-column:span 6}            /* ≤992：1/2（表单 768） */
+}
+@media(max-width:768px){
+  .f-row.grid12>.f-ctl-cell{grid-column:1/-1}              /* ≤768：整行（表单 ≤400） */
+}
+/* ══════════════════════════════════════════════════════════════════════════════════════
+   📐 DM-S6 · 表单布局档位（颜如栅 2026-09-14 · 承老路「把"表单画布尺寸"做成可选的【布局档位】：
+      400 ｜ 600 ｜ 800 ｜ 1280 ｜ A4（210×297mm 纸张）⇒ 选中后画布按该尺寸呈现 ⇒ 设计时就看到真实宽度」）
+   --------------------------------------------------------------------------------------
+   ★ 语义：**设计基准宽度**（与"弹窗档位 open_size"不同：那个是运行时弹窗宽）。
+   ★ 与设计器**同口径**（`form-designer.php` 的 `PAGE_TIERS`）：400/600/800/1280 ⇒ 该 px；A4 ⇒ 794px（210mm@96dpi）。
+   ★ 实现：由 `form.php` 在 `.wrap` 上输出 `data-page-tier` ⇒ 本处按档限宽并居中（**所见即所得**）。
+   ══════════════════════════════════════════════════════════════════════════════════════ */
+.wrap[data-page-tier="400"]  { max-width:400px;  margin-left:auto; margin-right:auto; }
+.wrap[data-page-tier="600"]  { max-width:600px;  margin-left:auto; margin-right:auto; }
+.wrap[data-page-tier="800"]  { max-width:800px;  margin-left:auto; margin-right:auto; }
+.wrap[data-page-tier="1280"] { max-width:1280px; margin-left:auto; margin-right:auto; }
+/* A4：210×297mm 纸面（794×1123 @96dpi）+ 纸感（白底/阴影/内边距） */
+.wrap[data-page-tier="a4"]   { max-width:794px;  min-height:1123px; margin:20px auto; background:var(--white);
+  box-shadow:0 2px 14px rgba(0,0,0,.14); padding:18mm 16mm; box-sizing:border-box; }
+/* ══════════════════════════════════════════════════════════════════════════════════════
+   🏷 DM-S6 · 运行期控件默认布局 = **label 左 / 控件右**（颜如栅 2026-09-14 · 承老路
+      「默认的控件是**左边 label 右边控件**的布局，而不是 label 在控件的上方」＋「预览不正常」）
+   --------------------------------------------------------------------------------------
+   ★ 根因：运行期产物是 `.field`，而 `.field`（controls.css）是 **`flex-direction:column`** ⇒ **label 在上**。
+   ★ 修：**运行期的 `.field` 改为横向**（与设计器 `.fd-field` **同构** ⇒ 保 W1）。
+     · `flex-direction: row` ＋ `align-items: center`
+     · label `flex:0 0 80px`（老路定稿）＋ 控件 `flex:1`
+   ★ 仅作用于**表单区**（`.form-sections` / `.f-section`）⇒ 不波及页面其他 `.field` 用法（零回归）。
+   ══════════════════════════════════════════════════════════════════════════════════════ */
+/* ⚠️ 选择器修正（实测）：**树模式下没有 `.form-sections` 包裹**（方案 A 已绕过）⇒
+   只写 `.form-sections .field` **打不中**（实测 computed 仍是 column）。
+   ⇒ 改为**追加 `.fd-nd` 前缀的选择器**（树模式容器的祖先链）＋ 保留原 `.form-sections` 口径（旧模式）。 */
+.fd-nd .field,
+.form-sections .field, .f-section .field {
+  display:flex; flex-direction:row; align-items:center; gap:0; min-width:0;
+}
+.fd-nd .field > .field-label, .fd-nd .field > label,
+.form-sections .field > .field-label, .f-section .field > .field-label,
+.form-sections .field > label, .f-section .field > label {
+  flex:0 0 80px; width:80px; min-width:80px; max-width:80px;
+  text-align:right; padding-right:4px; box-sizing:border-box;
+}
+.fd-nd .field > input, .fd-nd .field > select, .fd-nd .field > textarea,
+.fd-nd .field > .ast-wrap, .fd-nd .field > .cat-pick,
+.form-sections .field > input, .form-sections .field > select, .form-sections .field > textarea,
+.form-sections .field > .ast-wrap, .form-sections .field > .cat-pick,
+.f-section .field > input, .f-section .field > select, .f-section .field > textarea {
+  flex:1 1 auto; min-width:0;
+}
+/* h-2（多行文本 2×2）：仍走纵向大格（高布局下横向无意义） */
+.fd-nd .field.h-2, .form-sections .field.h-2, .f-section .field.h-2 { flex-direction:column; align-items:stretch; }
+/* 🔲 DM-S6 · 字段之间的横向间距：老路定稿只要求「**控件紧贴 label**」（= `.field` 内 gap 归零），
+   未要求加大字段间距 ⇒ 行间距保持 **12px**（既有值 ⇒ 零回归）。
+   ⚠️ 我上一条按"2 个中文字=24px"改行间距系对老路"2 个可以作为控件间的间距"的**理解偏差** ⇒ 本处撤回。 */
+.form-sections .f-row.grid12,
+.f-section .f-row.grid12,
+.f-row.grid12{gap:12px}
+@media(max-width:1200px){   /* 平板横及以下：应用 md 档覆盖（若有） */
+  .f-row.grid12>.f-ctl-cell.md3{grid-column:span 3}
+  .f-row.grid12>.f-ctl-cell.md4{grid-column:span 4}
+  .f-row.grid12>.f-ctl-cell.md6{grid-column:span 6}
+  .f-row.grid12>.f-ctl-cell.md8{grid-column:span 8}
+  .f-row.grid12>.f-ctl-cell.md9{grid-column:span 9}
+  .f-row.grid12>.f-ctl-cell.md12{grid-column:1/-1}
+}
+@media(max-width:992px){    /* 平板竖及以下：sm 档覆盖优先，其次 md */
+  .f-row.grid12>.f-ctl-cell.sm3{grid-column:span 3}
+  .f-row.grid12>.f-ctl-cell.sm4{grid-column:span 4}
+  .f-row.grid12>.f-ctl-cell.sm6{grid-column:span 6}
+  .f-row.grid12>.f-ctl-cell.sm8{grid-column:span 8}
+  .f-row.grid12>.f-ctl-cell.sm9{grid-column:span 9}
+  .f-row.grid12>.f-ctl-cell.sm12{grid-column:1/-1}
+}
+@media(max-width:768px){    /* 手机：xs 档覆盖优先；栅格降为 12 分整行基准 */
+  .f-row.grid12>.f-ctl-cell.xs3{grid-column:span 3}
+  .f-row.grid12>.f-ctl-cell.xs4{grid-column:span 4}
+  .f-row.grid12>.f-ctl-cell.xs6{grid-column:span 6}
+  .f-row.grid12>.f-ctl-cell.xs8{grid-column:span 8}
+  .f-row.grid12>.f-ctl-cell.xs9{grid-column:span 9}
+  .f-row.grid12>.f-ctl-cell.xs12{grid-column:1/-1}
+}
+/* ══════════════════════════════════════════════════════════════════════════
+   🧮 DM-S6 甲档·第2批（颜如栅 2026-09-14）· 【表单级】label 与控件 横向/纵向
+   --------------------------------------------------------------------------
+   口径：`layout.form.labelPos` = row（默认·横向：label 左 80px 右对齐 + 控件右）/ col（纵向：label 上、控件下、占满宽）。
+        载体：运行期 `.wrap.f-label-col`（由 form.php 按 layout.form 输出）⇒ 零配置时类不存在 ⇒ 零回归。
+   作用域：只改"表单区内的字段行"（.f-row / .f-grid 内的 .f-ctl-cell/.field），不碰 master 路径。
+   ══════════════════════════════════════════════════════════════════════════ */
+.form-sections .f-row>.f-ctl-cell .field,
+.f-section .f-row>.f-ctl-cell .field,
+.wrap.f-label-col .f-grid>.f-ctl-cell .field{min-width:0}
+.f-label-col .form-sections .f-row>.f-ctl-cell .field,
+.f-label-col .f-section .f-row>.f-ctl-cell .field,
+.f-label-col .f-grid>.f-ctl-cell .field{flex-direction:column;align-items:stretch;height:auto;gap:4px}
+.f-label-col .form-sections .f-row>.f-ctl-cell .field>label,
+.f-label-col .f-section .f-row>.f-ctl-cell .field>label,
+.f-label-col .f-grid>.f-ctl-cell .field>.field-label,
+.f-label-col .f-grid>.f-ctl-cell .field>label{width:auto;text-align:left;padding-right:0;font-size:11px}
+/* 纵向时多行文本高度不再受 label 占高影响 ⇒ 行高自适应 */
+.f-label-col .form-sections .f-row>.f-ctl-cell.h-2 textarea,
+.f-label-col .f-section .f-row>.f-ctl-cell.h-2 textarea{height:auto;min-height:88px}
+/* ══════════════════════════════════════════════════════════════════════════
+   🔴 DM-S5-②R（填无漏 2026-09-13）· 容器内子控件的排布（W3 配套）
+   --------------------------------------------------------------------------
+   由来：父子结构落地后，子控件的 .f-ctl-cell 落在【容器内】（DOM inside ✅），
+        但容器（fieldset.f-group / .f-card / .f-col …）本身【不是 grid】
+        ⇒ 子控件会【逐行堆叠】（实测 y=272/340/407），与「设计器画布同构」不符（违 W1）。
+   口径：让容器【直接子级】的 .f-ctl-cell 在容器内形成 4 列 grid
+        —— 与 .f-row 同一套语义（同网格/同宽度类/同 h-2），保证 画布 = 运行时（W1）。
+   作用域：仅容器类内的【直接】子 cell ⇒ 不影响 master（.f-grid 路径）与普通 .f-row。
+   ══════════════════════════════════════════════════════════════════════════ */
+.f-section .f-group,.f-section .f-card,.f-section .f-col,.f-section .f-ctn-body,
+.form-sections .f-group,.form-sections .f-card,.form-sections .f-col,.form-sections .f-ctn-body{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start;grid-auto-rows:minmax(58px,auto)}
+/* 容器自身渲染出来的那个 cell（承载容器外观）须【独占整行】，其余子 cell 才参与 4 列排布 */
+.f-section .f-group>.f-ctl-cell:first-of-type,
+.form-sections .f-group>.f-ctl-cell:first-of-type{grid-column:1/-1}
+.f-section .f-group>.f-ctl-cell.w-1,.form-sections .f-group>.f-ctl-cell.w-1{grid-column:span 1}
+.f-section .f-group>.f-ctl-cell.w-2,.form-sections .f-group>.f-ctl-cell.w-2{grid-column:span 2}
+.f-section .f-group>.f-ctl-cell.w-3,.form-sections .f-group>.f-ctl-cell.w-3{grid-column:span 3}
+.f-section .f-group>.f-ctl-cell.w-full,.form-sections .f-group>.f-ctl-cell.w-full{grid-column:1/-1}
+.f-section .f-group>.f-ctl-cell.h-2,.form-sections .f-group>.f-ctl-cell.h-2{grid-row:span 2;display:flex;flex-direction:column}
+@media(max-width:1279px){.f-section .f-group,.f-section .f-card,.f-section .f-col,.form-sections .f-group,.form-sections .f-card,.form-sections .f-col{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.f-section .f-group,.f-section .f-card,.f-section .f-col,.form-sections .f-group,.form-sections .f-card,.form-sections .f-col{grid-template-columns:1fr}.f-section .f-group>.f-ctl-cell,.form-sections .f-group>.f-ctl-cell{grid-column:1/-1}}
+/* ══════════════════════════════════════════════════════════════════════════
+   🔴 DM-S6-CN（颜如栅 2026-09-13）· 容器嵌套独占整行（修"塌陷"）
+   --------------------------------------------------------------------------
+   由来：容器控件的**真身是 `.fd-ctl.fd-ctl-ctn`**（见 form-designer.php 的 containerStruct），
+        它是外层 `.f-row`（4 列 grid）的【一个 grid item】⇒ **只占 1 列 ≈25%**。
+        ⇒ 嵌套进去的内层容器，其 `repeat(4,1fr)` 被塞进 25% 里
+        ⇒ **实测塌陷**：外容器 316px ／ 内嵌容器 290px ／ 内层 cell 仅 **62px**（≈1/5）
+        ⇒ ★ **"结构成立、宽度塌陷" —— 不是不好看，是根本挤不下**（Q2 页面容器必经嵌套 ⇒ 故优先修）
+   口径：让【容器控件】在外层 grid 里**独占整行**；内层容器自身仍 `repeat(4,1fr)`，
+        于是**内层 4 列在"整行宽"下成立** ⇒ 外层 4 列 + 内层 4 列 **各自成立**。
+   🔴 选择器**必须只限容器控件 `.fd-ctl-ctn`**：
+        若写成通用 `.fd-ctl` ⇒ **所有控件都独占整行** ⇒ **破坏 ③ 的 1/4 同行**（已内存验证该风险）
+   ⚠️ 内存验证（先验证后落盘 · 承 t31 §4.1 立规）：
+        group0 316 → **1301px** ｜ group1 290 → **1275px** ⇒ 两条均达"整行宽"
+        ＋ 回归：1/4 同行不受影响（.fd-ctl-ctn=0 不命中）｜ master 不命中（无 .f-row/.fd-ctl-ctn）
+   作用域：仅 `.f-row`（v2 路径）的**直接**容器控件 ⇒ 不影响 master 的 `.f-grid` 路径
+   ══════════════════════════════════════════════════════════════════════════ */
+.f-section .f-row > .fd-ctl-ctn,
+.form-sections .f-row > .fd-ctl-ctn,
+.f-section .f-row > .fd-ctl.fd-ctl-ctn,
+.form-sections .f-row > .fd-ctl.fd-ctl-ctn{grid-column:1/-1}
+/* ══════════════════════════════════════════════════════════════════════════
+   🔴 DM-S6-CN-2（颜如栅 2026-09-13）· 容器内嵌容器 —— 断格补全（T3 的【另一半】）
+   --------------------------------------------------------------------------
+   由来：T3（上 4 条规则）只覆盖「**`.f-row` 的直接子**容器控件」——
+         ★ **填无漏实测发现**：容器**嵌在另一个容器内**时，它落在 `.f-group > .f-ctl-cell > .fd-ctl-ctn`，
+         **不在 `.f-row` 直接子链上** ⇒ **规则不命中** ⇒ **内层容器所在 cell 仍 `span 1`（实测 310px）**
+         ⇒ Q2（页面容器）必然嵌套 ⇒ **会出现"嵌页窄成半宽"的坏观感** ⇒ 故补此半。
+   🔴 关键（**分层版措辞** · 依填无漏 2026-09-13 复核精化 · ★ **勿简化回"真正的 grid item 是 cell"**）：
+         ★ **"谁是 grid item"取决于【哪一层 grid】** —— 两席各测一层，**都对，各指不同层**：
+           · 在 **`.f-row`** 这层 grid ⇒ grid item = **`.fd-ctl-ctn`**
+             （实测：它 `closest('.f-ctl-cell')` = **null**，即**不在任何 cell 里**；
+             其 computed `grid-column:1/-1` **生效**、宽 **1301** = 整行 ⇒ **证明它是那层的 item**）
+             ⇒ ★ **故 T3 的 `.f-row > .fd-ctl-ctn{1/-1}`【有效，不可删】**
+           · 在 **`.f-group`** 这层 grid ⇒ grid item = **`.f-ctl-cell`**（★ 本规则打在这一层）
+             ⇒ 实测：作用于 **cell** ⇒ 310→**1275px** ✅ ｜ 作用于 **`.fd-ctl-ctn` 自身** ⇒ **仍 310px** ❌
+             （**因内层容器外面还包着一层 `.f-ctl-cell`，它才是那层的 item**）
+         ⇒ ★★ **两层缺一不可**：**外层（T3）管"容器控件占满 `.f-row`"** ＋ **内层（本规则）管"内层容器 cell 占满 `.f-group`"**
+           ⇒ ⚠️ **若把"真正的 grid item 是 cell"当成【全局真理】⇒ 会误判 T3 无效 ⇒ 可能误删 T3 规则** ⇒ 故保留本分层说明
+   🔴 选择器用 `:has()`：
+         · `:has()` **已在生产使用**（本文件 L330/331/451/452 AI 条空态规则）⇒ **兼容基线已确立，非首个引入**
+         · 语义精确：**只命中"装了容器控件"的那个 cell** ⇒ 不误伤普通控件 cell
+   ⚠️ 内存验证（先验证后落盘 · 承 t31 §4.1 立规）：
+         基线 cell w=**310** / `span 1` ⇒ 加本规则后 w=**1275** / **`1 / -1`** ✅
+         并回归：外层 `.f-row > .fd-ctl-ctn` **仍 `1/-1`**（T3 未受影响）
+   作用域：仅 `.f-group`（v2 容器类）内的直接子 cell ⇒ 不影响 master（`.f-grid`）与普通 `.f-row` 控件
+   ══════════════════════════════════════════════════════════════════════════ */
+.f-section .f-group > .f-ctl-cell:has(> .fd-ctl-ctn),
+.form-sections .f-group > .f-ctl-cell:has(> .fd-ctl-ctn){grid-column:1/-1}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   🔴 DM-S13 (颜如栅 2026-09-13) · **嵌页窄栏修复**（"页面容器须独占整行"）
+   ──────────────────────────────────────────────────────────────────────────
+   现象（填无漏 22:0x 报 · 我复核【逐层全对】）：
+      `.f-subpage` 挤在右侧窄栏 ⇒ 实测 **w=306px**（**非独占整行**）
+   根因（我逐层实测钉死）：
+      `.f-group`(grid, repeat(4,1fr), w=1286)
+        └ `.f-row`(**w=306**, `grid-column:auto`)      ← ★★ **根因：只占 1 列**
+            └ `.f-ctl-cell.w-full`(gc=`1/-1`, 但 **w=306**)  ← 规则**已生效**，但**基准仅 306**
+                └ `.field` → `.f-subpage`(w=306)
+      ⇒ ★★ **即：cell 已 w-full，但它的"100%"只是【306px 的 100%】** ⇒ 整条链被外层那一列锁死
+   口径（★ 与 T3 / CN-2 **同一分层原理**）：**每一层 grid 的 item 各自要拿到 `1/-1`**
+      · `.f-row` 层（外层）⇒ item = `.fd-ctl-ctn`     ⇒ **T3 已覆盖** ✅
+      · `.f-group` 层内 cell ⇒ item = `.f-ctl-cell`   ⇒ **CN-2 已覆盖** ✅
+      · **`.f-group` 层 ⇒ item = `.f-row`**           ⇒ ★ **本规则补齐**（**此前无任何规则覆盖**）
+   🔴 **为何用 `:has(.f-subpage)` 限定（而非通用的 `.f-group > .f-row`）**：
+      ★ **我实测：通用方案【会破坏并排】！**
+        `group[0]` 内直子 `.f-row` 有 3 个，其中 **[1]/[2] 当前是并排的**（同 y、x=56/374）
+        ⇒ **通用 `.f-group > .f-row{1/-1}` 会把这对【并排拆成上下】** ⇒ **回归**
+        ＋ 全页受影响 `.f-row` = **18 个**（**面过大**）
+      ★ **限定方案**：**命中数 = 1**（精确只中靶）⇒ 靶 **306 → 1260** ✅ ⇒ **并排行不受影响** ✅
+      ⇒ 📌 **教训：「用更宽的选择器」看似省事，但会误伤；须【测过再放弃】**（本单实证）
+   ⚠️ 内存验证（先验证后落盘 · 承 t31 §4.1）：注入后靶 `.f-row` w **306 → 1260**、gc **`1/-1`** ✅
+      ＋ **并排行 [1]/[2] 保持并排**（仍同 y、x=56/374）✅
+   ══════════════════════════════════════════════════════════════════════════ */
+.f-section .f-group > .f-row:has(.f-subpage),
+.form-sections .f-group > .f-row:has(.f-subpage){grid-column:1/-1}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   🔴 DM-S11 (颜如栅 2026-09-13) · **`subpage` 壳视觉**（"看得出这是嵌页"）
+   ──────────────────────────────────────────────────────────────────────────
+   由来：填无漏的 `subpage`（页面容器 · Q2）产出 HTML 骨架 ——
+      `<div class="f-subpage"><div class="fsp-head"><span class="fsp-badge">🖿 嵌页</span>
+       <span class="fsp-from">来自：<表单名></span></div><div class="fsp-body"></div></div>`
+   根因（我 22:09 实测 · 机器扫全库 CSS）：
+      ★★ **`f-subpage` / `fsp-head` / `fsp-badge` / `fsp-from` / `fsp-body` 【命中 = 0】**
+      ⇒ **该壳在样式层【完全不存在】** ⇒ **就是个裸 div**
+      ⇒ ⚠️ **用户看不出它是"一块嵌进来的子表单"**（**即使不谈 hover，也无任何视觉标记**）
+   🔴 **落点（本段曾放错 · 22:29 实测纠正）**：
+      · **`form.php`【不加载】`form-designer.css`** ⇒ 放那里**到达不了真实页面**
+      · **`form-designer.php`【不认识】`subpage` 类型**（grep = 0 命中）⇒ 画布造不出它
+      ⇒ ★★ **故正确落点 = 【本文件】**（**`form.php` 加载它**，且用**动态 `filemtime` 令牌** ✅）
+      ⇒ 📌 **教训：「改对了样式」≠「改对了文件」** —— **落盘前须核"该样式会被哪个页面加载"**
+   口径（★ 承我早前定的**壳形态定论** 1/2/4）：
+      · **不用 `legend`** ⇒ 用**窄标题栏**（**标题栏是"嵌页"最直接的语义**）
+      · **嵌页角标**（`fsp-badge`）＋ **「来自：<父表单名>」活引用**（`fsp-from`）
+      · **双线描边**（`inset` 双色 ⇒ 与容器 `.fd-ctl-ctn` 的单线描边【可区分】）
+      · ★ **d1280 硬约束**：**不自带固定宽**（`width:100%`）＋ **不产生内层滚动**（**不加 `overflow`**）
+        ⇒ **滚动只由最外层弹窗承担**
+   ⚠️ 用 `box-shadow: inset`（**非 `border`**）⇒ **不占布局 ⇒ 零位移**
+   ══════════════════════════════════════════════════════════════════════════ */
+.f-subpage{
+  width:100%; box-sizing:border-box; background:#FFFDF7;
+  border-radius:8px; overflow:visible;                             /* ★ 禁内层滚动 */
+  box-shadow: inset 0 0 0 1px #E0A33A, inset 0 0 0 3px #FFF6E5;    /* ★ 双线：外琥珀 + 内浅黄 */
+}
+.fsp-head{
+  display:flex; align-items:center; gap:6px; padding:4px 8px;
+  border-bottom:1px dashed #E0C48A; border-radius:7px 7px 0 0;
+  background:#FFF6E5; font-size:11px; line-height:16px;
+}
+.fsp-badge{
+  display:inline-flex; align-items:center; gap:3px; padding:1px 6px;
+  border-radius:9px; background:#E0A33A; color:#fff; font-size:10.5px; font-weight:600;
+}
+.fsp-from{color:#8A6A22; font-size:11px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;}
+.fsp-body{padding:6px 8px;}
+/* hover：与 `.fd-ctl:hover` 语义一致（**零位移** —— 不加边框宽、不占布局） */
+.f-subpage:hover{box-shadow: inset 0 0 0 2px var(--brand), inset 0 0 0 4px #FFF6E5;}
+input,select,textarea{outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--success)!important}
+.btn{background:var(--success);color:var(--white);border:none;padding:9px 22px;border-radius:8px;cursor:pointer;font-size:13px}
+.btn.gray{background:var(--cream);color:#444;margin-right:8px}
+.btn.red{background:var(--red-2)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;color:var(--gray-4);font-weight:500;padding:7px 8px;border-bottom:2px solid #F0EFEC}
+td{padding:7px 8px;border-bottom:1px solid #F0EFEC}
+tr:hover{background:#FAFBFA}
+a.op{color:var(--brand2);text-decoration:none;margin-right:8px}
+a.op.red{color:var(--red-2)}
+.empty{text-align:center;color:var(--warm-gray);padding:26px;font-size:12.5px}
+.badge{display:inline-block;background:#EAF3DE;color:#3B6D11;padding:1px 8px;border-radius:10px;font-size:11px}
+/* 📋 子表 */
+.subcard{border:1px solid #E8E8E5;border-radius:10px;margin-bottom:12px;overflow:hidden;background:var(--white)}
+.sub-head{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#FDF8EE;border-bottom:1px solid #F0E4C8;font-size:13px;font-weight:500;color:#8A6116}
+.sub-tip{font-size:11px;color:#B08628;font-weight:400}
+.sub-wrap{overflow-x:auto;padding:4px}
+.subtable{width:100%;border-collapse:collapse;font-size:12.5px}
+.subtable th{background:#F8F8F6;text-align:center;padding:7px 6px;border-bottom:1px solid #E8E8E5;color:var(--gray-4);font-weight:500;white-space:nowrap;font-size:12px}
+/* 表格行高默认 30px（老路 2026-08-14：td padding 归零，控件 30 不撑高） */
+.subtable td{padding:0 6px;border-bottom:1px solid #F0EFEC;vertical-align:middle;height:30px}
+.subtable .st-no{width:34px;text-align:center;color:var(--warm-gray);font-size:12px}
+/* ══════════════════════════════════════════════════════════════════════════════════
+   🧮 DM-S6 · 子表设计器 第一批（颜如栅 2026-09-14 · 承老路「开始设计子表设计器」选 A）
+   学自大逻辑「子表编辑器」：回车向右切换 ｜ 允许行复制 ｜ 冻结列数 ｜ 斑马线
+   ══════════════════════════════════════════════════════════════════════════════════ */
+/* ② 行复制：序号列可点（鼠标变手型 + 提示），大逻辑原文「鼠标在序号上会出现向下箭头」 */
+.subtable[data-allow-copy="1"] .st-row .st-no{cursor:copy;position:relative;user-select:none}
+.subtable[data-allow-copy="1"] .st-row .st-no::after{content:"⤵";position:absolute;right:2px;top:50%;transform:translateY(-50%);font-size:9px;color:#B9C6D6;opacity:0}
+.subtable[data-allow-copy="1"] .st-row .st-no:hover::after{opacity:1}
+.subtable[data-allow-copy="1"] .st-row .st-no:hover{background:#EEF4FB;color:var(--brand2)}
+/* ④ 冻结列：table[data-freeze="N"] ⇒ 左起前 N 列（含序号列）sticky
+   ⚠️ 需 `!important` 提权：既有 `th{position:relative}` 之类的规则会压过（实测 st-fz 计算值为 relative） */
+.subtable.st-freeze .st-row .st-no, .subtable.st-freeze thead .st-no{position:sticky!important;left:0!important;z-index:3!important;background:var(--white)}
+.subtable.st-freeze th.st-fz, .subtable.st-freeze td.st-fz{position:sticky!important;z-index:2!important;background:var(--white)}
+/* 冻结列横向偏移：序号列宽 34px ⇒ 第 1 冻结数据列从 34px 起（支持多列按 34 + N×列宽 递推，列宽由内联 min-width 给出） */
+.subtable.st-freeze th.st-fz:nth-child(2), .subtable.st-freeze td.st-fz:nth-child(2){left:34px!important}
+.subtable.st-freeze th.st-fz:nth-child(3), .subtable.st-freeze td.st-fz:nth-child(3){left:194px!important}
+.subtable.st-freeze th.st-fz:nth-child(4), .subtable.st-freeze td.st-fz:nth-child(4){left:284px!important}
+/* ⑤ 斑马线（data-zebra="1" 时生效） */
+.subtable[data-zebra="1"] .st-body .st-row:nth-child(even) > td{background:#FAFAF8}
+.subtable[data-zebra="1"] .st-body .st-row:hover > td{background:#F2F6FC}
+/* 录入焦点更醒目（配合回车向右） */
+.subtable .st-body input[data-f]:focus, .subtable .st-body select[data-f]:focus{outline:2px solid var(--brand-soft,#CBEBDD);outline-offset:-2px;background:#FBFEFC}
+.subtable .st-op{width:44px;text-align:center}
+/* ══════════════════════════════════════════════════════════════════════════════════
+   📐 DM-S6 · 分栏容器真容器化（颜如栅 2026-09-14 · 承老路「继续」学大逻辑布局容器）
+   ----------------------------------------------------------------------------------
+   ★★ 学自大逻辑：其「左右分栏 / 上下分栏」是**真容器**（可装子控件），而非静态占位。
+   ★★ 我方改前：运行期 `split_lr`/`split_tb` 只渲染「左栏/右栏」**死文字**、**无任何 CSS** ⇒ 拖入的子控件落不进去。
+   ★★ 本处：两栏用 **grid + 比例**（走**我方 12 分制**：1:1=6/6 ｜ 1:2=4/8 ｜ 2:1=8/4 ｜ 1:3=3/9 ｜ 3:1=9/3）。
+   ══════════════════════════════════════════════════════════════════════════════════ */
+/* ⚠️ 实测坑（颜如栅 2026-09-14）：`controls.css:291-293` 有**旧规则** `.f-split-lr{display:flex;gap:10px}`
+   ⇒ 与我此处的 `display:grid` **同权重**、且在 `form.css` **之前**加载…实测却是**旧规则胜**（后者被压）
+   ⇒ 提权：加 `.form-sections` 前缀（表单区内的分栏）＋ `!important` 兜底（**不改 controls.css**，零影响其他页面）。
+   ⚠️ 教训：新增/覆盖样式前，**必须全仓 grep 同名类**（我只查了 form.css ⇒ 漏了 controls.css）。 */
+.form-sections .f-split-lr, .form-sections .f-split-tb,
+.f-section .f-split-lr, .f-section .f-split-tb,
+.f-split-lr, .f-split-tb { display:grid !important; gap:12px; align-items:stretch; width:100%; }
+/* ⚠️ 比例规则【不能加 !important】（颜如栅 2026-09-14 实测）：
+   CSS 的 `!important` **会压过 inline style** ⇒ 若这里强制列宽，则"渲染后注入的比例"（inline）**永远被压住**
+   ⇒ **用户改比例看不出变化**（实测左右分栏 1:2/3:1 都是 `133px 56px` 不变）。
+   ⇒ 本处**只在类名层面给默认比例**（无 !important），让 inline 注入能覆盖它。 */
+.form-sections .f-split-lr, .f-split-lr { grid-template-columns:1fr 1fr; }
+.form-sections .f-split-tb, .f-split-tb { grid-template-columns:1fr; grid-template-rows:auto auto; }
+/* 比例（12 分制分数：N / 12）—— 同样无 !important，允许 inline 覆盖 */
+.form-sections .f-split-lr.ratio-6-6, .f-split-lr.ratio-6-6 { grid-template-columns:6fr 6fr; }
+.form-sections .f-split-lr.ratio-4-8, .f-split-lr.ratio-4-8 { grid-template-columns:4fr 8fr; }
+.form-sections .f-split-lr.ratio-8-4, .f-split-lr.ratio-8-4 { grid-template-columns:8fr 4fr; }
+.form-sections .f-split-lr.ratio-3-9, .f-split-lr.ratio-3-9 { grid-template-columns:3fr 9fr; }
+.form-sections .f-split-lr.ratio-9-3, .f-split-lr.ratio-9-3 { grid-template-columns:9fr 3fr; }
+.form-sections .f-split-tb.ratio-6-6, .f-split-tb.ratio-6-6 { grid-template-rows:6fr 6fr; }
+.form-sections .f-split-tb.ratio-4-8, .f-split-tb.ratio-4-8 { grid-template-rows:4fr 8fr; }
+.form-sections .f-split-tb.ratio-8-4, .f-split-tb.ratio-8-4 { grid-template-rows:8fr 4fr; }
+.form-sections .f-split-tb.ratio-3-9, .f-split-tb.ratio-3-9 { grid-template-rows:3fr 9fr; }
+.form-sections .f-split-tb.ratio-9-3, .f-split-tb.ratio-9-3 { grid-template-rows:9fr 3fr; }
+/* pane：真容器（子控件落进来）——同样提权过 controls.css 的 `flex:1` */
+/* 🧊 容器纯 div 化（颜如栅 2026-09-14 · 老路「纯 div，只是 style 不一样…不带无关的样式」）
+   ⇒ 去掉 pane 的虚线框/圆角/内边距/灰底，以及 `:empty::after` 的"拖入子控件"提示文字与 `f-pane-h` 标题 */
+.form-sections .f-split-pane, .f-split-pane { flex:initial !important; min-width:0; min-height:20px; }
+.form-sections .f-split-pane > .f-pane-h { display:none; }
+/* ══════════════════════════════════════════════════════════════════════════════════
+   🌳 DM-S6 · 树形容器配套（颜如栅 2026-09-14 · 承老路「(A) 树形容器配套…挂接从本体来的数据」）
+   树源 = 本体分类树（`/api/cat/tree`）⇒ 行按 `data-tree-by` 列值（本体 category_code）归到节点下
+   ══════════════════════════════════════════════════════════════════════════════════════ */
+.subcard .st-tree{border:1px solid var(--line);border-radius:10px;margin-bottom:8px;background:#FCFBF8;overflow:hidden}
+.subcard .st-tree-h{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:12px;font-weight:500;
+  background:#F5F3EE;border-bottom:1px solid var(--line);color:var(--gray-4)}
+.subcard .st-tree-cnt{margin-left:auto;font-size:10.5px;color:var(--warm-gray);font-weight:400}
+.subcard .st-tree-body{max-height:240px;overflow:auto;padding:6px 4px}
+.subcard .st-tree-n{display:flex;align-items:center;gap:4px;padding:3px 6px;border-radius:6px;font-size:12px;cursor:pointer;white-space:nowrap}
+.subcard .st-tree-n:hover{background:var(--brand-soft,#E7F8F1)}
+.subcard .st-tree-n.on{background:#EAF3DE;color:#3B6D11;font-weight:500}
+.subcard .st-tree-ar{font-style:normal;font-size:9px;color:#B9B4A8;width:10px;display:inline-block}
+.subcard .st-tree-ar.st-leaf{color:#D9D5CB}
+/* 筛选态：命中行高亮、非命中行淡化（不改数据、纯可视） */
+.subcard .st-row.st-tree-hit > td{background:#EAF3DE!important}
+.subcard .st-row.st-tree-dim > td{opacity:.35}
+.st-in{width:100%;min-width:90px;height:30px;padding:2px 8px;border:1px solid #E0E0DC;border-radius:7px;font-size:12.5px;background:var(--white);box-sizing:border-box}
+.st-in:focus{border-color:var(--success);box-shadow:0 0 0 2px rgba(46,125,50,.12)}
+.st-calc{display:inline-block;min-width:70px;padding:6px 8px;text-align:right;color:#8A6116;font-weight:500;background:#FDF8EE;border-radius:7px;font-size:12.5px}
+.st-del{width:26px;height:26px;border:1px solid #F09595;color:var(--red-2);background:none;border-radius:6px;cursor:pointer;font-size:12px;line-height:1}
+.st-del:hover{background:var(--red-2);color:var(--white)}
+.st-add{padding:6px 16px;background:var(--success);color:var(--white);border:none;border-radius:8px;cursor:pointer;font-size:12px}
+.st-add:hover{background:#256428}
+.st-foot td{background:#FBFBF9;border-top:1px solid #F0EFEC}
+.st-sums{margin-left:16px;font-size:12px;color:var(--gray-4)}
+.st-sum{color:var(--red-2);font-weight:600;font-size:13px;margin-right:14px}
+/* 📐 子表显示模式：超高滚动 + 分页（行多不拉长表格） */
+.st-hide{display:none}
+/* 🎨 P0-1 控件显示态：运行时隐藏 / 隐藏占位 */
+.st-rt-hide{display:none!important}
+.st-ph-hide{visibility:hidden}
+.sub-scroll{overflow-x:auto;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#C9C6BC transparent}
+/* 子表默认布局：纵向完全展开（高度随行数自适应）+ 横向滚动（列多时左右滑动） */
+.sub-x,.sub-wrap{overflow-x:auto;overflow-y:visible;scrollbar-width:thin;scrollbar-color:#C9C6BC transparent}
+.sub-x::-webkit-scrollbar,.sub-wrap::-webkit-scrollbar{width:8px;height:8px}
+.sub-x::-webkit-scrollbar-thumb,.sub-wrap::-webkit-scrollbar-thumb{background:#C9C6BC;border-radius:4px}
+.sub-x::-webkit-scrollbar-track,.sub-wrap::-webkit-scrollbar-track{background:transparent}
+.st-pagebar{display:flex;align-items:center;gap:10px;padding:7px 12px;background:#FBFBF9;border-top:1px solid #F0EFEC;font-size:12px;color:var(--gray-4)}
+.st-pg-btn{padding:4px 14px;border:1px solid #E0E0DC;background:var(--white);border-radius:7px;cursor:pointer;font-size:12px;color:#444;transition:all .15s}
+.st-pg-btn:hover:not([disabled]){border-color:var(--success);color:var(--success);background:#F3F9F3}
+.st-pg-btn[disabled]{opacity:.4;cursor:not-allowed}
+.st-pg-info{color:var(--gray-3)}
+.st-pg-info b{color:var(--brand2);font-weight:600}
+/* 🎛️ 大配小·2+1 等高布局 */
+.eq-row{display:flex;gap:12px;margin-bottom:12px;align-items:stretch}
+.eq-left{flex:1;display:flex;flex-direction:column;gap:12px;min-width:0}
+.eq-left .field{margin-bottom:0}
+.eq-right{flex:1;display:flex;min-width:0}
+.eq-right .field{flex:1;margin-bottom:0}
+.eq-right .field textarea{flex:1;min-height:76px}
+.eq-two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+.eq-one{margin-bottom:12px;max-width:calc(50% - 6px)}
+/* 📄 富文本 A4（合同/文档模板 · 字段套打 · 像素级打印） */
+.rt-field .field{margin-bottom:0}
+.rt-box{border:1px solid #E0E0DC;border-radius:10px;overflow:hidden;background:var(--white)}
+.rt-bar{display:flex;align-items:center;gap:3px;flex-wrap:wrap;padding:6px 8px;background:#F8F8F6;border-bottom:1px solid #E8E8E5;font-size:12px}
+.rt-b{padding:3px 8px;border-radius:6px;cursor:pointer;color:#444;user-select:none;white-space:nowrap}
+.rt-b:hover{background:#E6F1FB;color:var(--brand2)}
+.rt-ph-btn{background:#FDF3E3;color:#8A6116;border:1px solid #F0E0BE}
+.rt-print{background:#EAF3DE;color:#3B6D11;border:1px solid #D5E8BC}
+.rt-sep{width:1px;height:18px;background:#E0E0DC;margin:0 3px}
+.rt-size{padding:2px 4px;border:1px solid #E0E0DC;border-radius:6px;font-size:12px;background:var(--white)}
+.rt-editor{width:100%;min-height:500px;max-height:70vh;overflow-y:auto;padding:40px 48px;outline:none;font-size:14px;line-height:1.8;color:#2C2C2A;background:repeating-linear-gradient(180deg,var(--white) 0,var(--white) 27px,#F5F6F8 27px,#F5F6F8 28px)}
+.rt-editor:focus{box-shadow:inset 0 0 0 2px rgba(46,125,50,.15)}
+.rt-editor p{margin:0 0 10px}
+.rt-editor h1{font-size:22px;margin:14px 0 10px}
+.rt-editor h2{font-size:18px;margin:12px 0 8px}
+.rt-editor h3{font-size:16px;margin:10px 0 6px}
+.rt-editor table{border-collapse:collapse;margin:8px 0}
+.rt-editor td,.rt-editor th{border:1px solid #ccc;padding:5px 9px;min-width:40px}
+.rt-ph{display:inline-block;background:#FDF3E3;color:#8A6116;border:1px dashed #D9A441;border-radius:5px;padding:0 6px;margin:0 2px;font-weight:500}
+.rt-tip{font-size:11px;color:#B08628;margin-top:4px}
+@media(max-width:760px){.rt-editor{padding:16px}}
+/* 🤖 AI 录入 + 🏷️ 编码 */
+/* canonical：.ff-ai-bar（2026-09-03 全库统一标准，见 center-common.css L167）
+   本页未加载 center-common.css ⇒ 在此补齐同一份定义，使 form.php 与全站/AI 工具条同构。
+   .ai-bar 保留为历史别名（打印隐藏规则与新窗口按钮高亮仍引用它）。 */
+.ff-ai-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:2px 0 14px;padding:10px 12px;background:linear-gradient(90deg,#FDF3E3,#FAEEDA);border:1px solid #F0E0BE;border-radius:10px;max-width:100%;box-sizing:border-box}
+.ff-ai-bar .ff-ai-t{font-size:12px;font-weight:500;color:#8A6116;margin-right:4px}
+.ff-ai-bar button{font-family:inherit}
+.ff-ai-bar .ff-ai-note{font-size:10.5px;color:#8A6116}
+.ff-ai-bar button.ff-ai-on{box-shadow:inset 0 0 0 2px #fff,0 0 0 2px rgba(0,0,0,.22)}
+.ff-ai-bar .ai-status{font-size:12px;color:var(--brand)}
+.ai-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 14px;padding:10px 12px;background:linear-gradient(90deg,#FDF3E3,#FAEEDA);border:1px solid #F0E0BE;border-radius:10px;max-width:100%;box-sizing:border-box}
+.ai-bar .ai-t{font-size:12px;font-weight:500;color:#8A6116;margin-right:4px}
+/* 🔴 2026-09-13 二次修正（颜如栅）：底色 #B08628 与白字仅 3.34:1 < AA 4.5:1（12px 属正文非大字）。
+   经 验无漏 独立指出，实测确认 ⇒ 压深至既有 hover 色 #8A6116 = 5.52:1 达标。 */
+.ai-btn{padding:6px 14px;border:none;border-radius:8px;cursor:pointer;font-size:12px;color:var(--white);background:#8A6116;transition:background .15s,box-shadow .15s}
+.ai-btn:hover{background:#7A5200}
+.ai-btn.b{background:var(--brand2)}.ai-btn.b:hover{background:#14497F}
+.ai-btn.c{background:var(--success)}.ai-btn.c:hover{background:#256428}
+/* 🎨 浅底语义变体（2026-09-13 颜如栅 · S1V-T1）
+   背景：原实现用行内 style 覆盖 background 为浅色，却继承 .ai-btn 的 color:#fff
+   ⇒ 白字压浅底 = 对比度 1.11:1（WCAG AA 需 4.5:1）= 肉眼"看不见/乱码"。
+   修法：浅底变体一律【成对】给出深色前景，禁止只覆盖 background。
+   .ai-btn.w = 警示（风险预判）｜ .ai-btn.g = 通过/节点（AI 录入类）
+
+   🔴 特异性设计（2026-09-13 实测教训）：canonical center-common.css L170
+      `.ff-ai-bar .ai-btn`（0,2,0）会以源序压制低特异性的变体 ⇒ 实测把本席修好的
+      ⚠️风险预判/🎤 打回 3.34:1。故此处【显式按 canonical 同等特异性 (0,2,0) 书写】，
+      并把规则置于文件【末尾】（append 段），使任何加载序下都能胜出。 */
+.ai-btn.w{color:#7A5200;background:#FDF1E3;box-shadow:inset 0 0 0 1px #E9C896}
+.ai-btn.w:hover{color:#5C3D00;background:#F7E4CB}
+.ai-btn.g{color:#2F5D3A;background:#E5F2E9;box-shadow:inset 0 0 0 1px #BBD8C4}
+.ai-btn.g:hover{color:#234A2D;background:#D2E9DA}
+/* 🔤 字形回退根治（2026-09-13 颜如栅 · S1V-T1）
+   现象：<button class="ast-btn">➕/🔖 与 .ai-btn 实测 font-family = Arial，
+        与周围 system-ui 中文/emoji 混排不一致（Arial 无 emoji 字形 ⇒ 回退单色线框）。
+   根因：按钮控件不吃继承，浏览器 UA 默认 font-family:Arial；而本页未加载
+        center-common.css，缺其 canonical 的 `.ff-ai-bar button{font-family:inherit}`（L169）。
+   修法：本页补齐同一契约 —— 所有自定义按钮一律 font-family:inherit。
+   ⇒ 与 canonical 同构，非另立新说（B.10.2 一切皆可配置 / 共享契约）。 */
+.ff-ai-bar button,.ai-bar button,.ai-btn,.ast-btn,.mc-info,.mini-btn,.st-add,.st-del,.st-pg-btn{font-family:inherit}
+.ai-status{font-size:12px;color:var(--brand)}
+.codebar{display:flex;align-items:center;gap:14px;margin-bottom:12px;padding:10px 14px;background:var(--white);border:1px solid #E8E8E5;border-radius:10px}
+.code-badge{font-family:Consolas,monospace;font-size:15px;font-weight:600;color:var(--brand2);background:#E6F1FB;padding:6px 14px;border-radius:8px}
+.code-tip{font-size:11px;color:var(--warm-gray)}
+.qr-wrap{width:92px;height:92px;background:var(--white);border:1px solid #F0EFEC;border-radius:8px;padding:4px}
+.qr-wrap img,.qr-wrap canvas{display:block}
+/* 🧱 业务 APP 框架：左列表导航 + 右上页签(关注分析) + 主体表单 + 底部流转评论
+   注意：#tab-main 是 M4 多页签包装层（.biz 的直接子级），左右布局作用于 tab-main 内部 */
+.biz{display:block}
+#tab-main{display:flex;gap:14px;align-items:flex-start;min-width:0}
+.biz-side{width:250px;flex-shrink:0;background:var(--white);border:1px solid #E8E8E5;border-radius:12px;overflow:hidden;position:sticky;top:70px;max-height:calc(100vh - 90px);display:flex;flex-direction:column}
+.biz-side .bs-head{padding:12px 14px;border-bottom:1px solid #F0EFEC;font-size:12.5px;font-weight:600;color:var(--brand);display:flex;align-items:center;gap:6px}
+.biz-side .bs-filters{padding:8px 10px;border-bottom:1px solid #F0EFEC;display:flex;gap:6px;flex-wrap:wrap}
+.biz-side .bs-filters input{padding:5px 8px;border:1px solid #E0E0DC;border-radius:8px;font-size:11.5px;flex:1;min-width:80px}
+.biz-side .bs-filters select{padding:5px 6px;border:1px solid #E0E0DC;border-radius:8px;font-size:11px}
+.biz-side .bs-list{overflow-y:auto;flex:1}
+.biz-side .bs-item{padding:9px 14px;border-bottom:1px solid #F5F5F2;cursor:pointer;font-size:12px;line-height:1.5;transition:background .15s}
+.biz-side .bs-item:hover{background:#F4FAF7}
+.biz-side .bs-item.on{background:#E1F5EE;border-left:3px solid var(--brand)}
+.biz-side .bs-item .bi-t{font-weight:500;color:#2C2C2A}
+.biz-side .bs-item .bi-s{font-size:10.5px;color:var(--warm-gray)}
+.biz-side .bs-new{padding:10px;border-top:1px solid #F0EFEC}
+.biz-main{flex:1;min-width:0}
+.biz-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.biz-tab{padding:7px 16px;border-radius:20px;border:1px solid #E0E0DC;background:var(--white);font-size:12.5px;cursor:pointer;color:var(--sub);display:inline-flex;align-items:center;gap:6px}
+.biz-tab:hover{border-color:var(--brand);color:var(--brand)}
+.biz-tab.active{background:var(--brand);border-color:var(--brand);color:var(--white);font-weight:500}
+.biz-tab .bt-badge{font-size:10px;background:#F0EFEC;color:#6B6A64;border-radius:10px;padding:1px 7px;font-weight:400}
+.biz-tab.active .bt-badge{background:rgba(255,255,255,.25);color:var(--white)}
+.biz-focus{margin-bottom:12px;padding:10px 14px;background:var(--white);border:1px solid #E8E8E5;border-radius:10px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.biz-focus .bf-item{font-size:12px;color:var(--sub);display:flex;align-items:center;gap:5px}
+.biz-focus .bf-item b{font-size:16px;color:var(--brand);font-family:ui-monospace,Consolas,monospace}
+.biz-focus .bf-tip{font-size:11px;color:var(--warm-gray)}
+.biz-sec{display:none}
+.biz-sec.active{display:block}
+.biz-foot{margin-top:14px;padding:12px 14px;background:var(--white);border:1px solid #E8E8E5;border-radius:10px}
+.biz-foot .bf2-t{font-size:12.5px;font-weight:600;margin-bottom:8px;color:var(--brand)}
+@media(max-width:640px){#tab-main{flex-direction:column}.biz-side{width:100%;position:static;max-height:none}.biz-side .bs-list{max-height:240px}}
+@media(max-width:640px){.eq-row{flex-direction:column}.eq-two{grid-template-columns:1fr}.eq-one{max-width:none}}
+@media(max-width:1279px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.f-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.f-grid>.f-ctl-cell.w-3{grid-column:span 2}}
+@media(max-width:640px){.grid{grid-template-columns:1fr}.f-grid{grid-template-columns:1fr}.f-grid>.f-ctl-cell{grid-column:1/-1}}
+/* 🖨 F9 打印合成：隐藏操作件，保留模板/批复栏/印章/二维码（一源四渲） */
+/* 🖨 S1 打印版式：页眉/页脚每页固定（fixed 打印重复）+ 单张打印 */
+.print-hd,.print-ft{display:none}
+
+/* ═══ ♿ T2（触感通 2026-09-13）交互域：AI 三态（加载/空/错）+ 可达性 ═══
+   背景：老路「都不是弹出窗口」的体验面 —— 点下去无任何反馈；且无加载态 ⇒ 可重复点击并发请求。
+   本块只加交互态样式，不改 t1 的视觉令牌与配色。 */
+
+/* ① 加载态：按钮禁用观感（防重复提交）—— 用 aria-busy + .ai-btn-busy 双通道 */
+.ai-btn[aria-busy="true"],.ai-btn-busy{
+  opacity:.62;cursor:progress;pointer-events:none;
+}
+/* ② 加载态：内联旋转指示（纯 CSS，零依赖；不引入图片/字体） */
+.ai-btn-busy::after{
+  content:"";display:inline-block;width:9px;height:9px;margin-left:6px;
+  border:2px solid currentColor;border-right-color:transparent;border-radius:50%;
+  vertical-align:-1px;animation:aiSpin .7s linear infinite;
+}
+@keyframes aiSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){
+  .ai-btn-busy::after{animation:none}
+}
+/* ③ 反馈文本：#ai-status 加 aria-live 后须保证可读 + 不被挤没 */
+.ff-ai-bar .ai-status,.ai-bar .ai-status{
+  font-size:12px;color:var(--brand);flex:1;min-width:0;
+  overflow-wrap:anywhere;
+}
+/* ③-b 🔴 F2' 空态不占位（2026-09-13 颜如栅 · S1V-F2P）
+   现象：`.ff-ai-bar` 高 86px = 两行，AI 按钮折行。
+   根因（运行期实测，非读码推断）：上一条 `flex:1` 令【空】#ai-status 成为
+        「可增长」flex item ⇒ 它仍吃掉整条剩余宽度（实测 120px），
+        把 5 个按钮挤到第二行。实测：卡片 521px / bar clientWidth 477px，
+        5 按钮 + 标题 + note 需约 600px ⇒ 必然折行。
+   ⚠️ 真根因是【容器剩余宽度被空元素吞掉】，不是"元素个数多"。
+   修法：空态 `:empty` ⇒ flex:0 0 auto + 零宽，不参与增长、不占位；
+        有文案时自动回到 flex:1（保持 t1 的"可读 + 不被挤没"设计意图）。
+   ⚠️ 兼容性说明：`:empty` 仅匹配「无任何子节点（含文本节点）」的元素，
+        空 span（`<span ...></span>`）精确命中；有文案即失配 ⇒ 天然安全。
+   ⚠️ aria-live 不受影响：元素仍在 DOM、仍可被 aiStatus() 写入并被读屏播报。 */
+.ff-ai-bar .ai-status:empty,.ai-bar .ai-status:empty{
+  flex:0 0 auto;width:0;min-width:0;margin:0;padding:0;overflow:hidden;
+}
+/* ③-c 🔴 F2' 之二：note 的 `margin-left:auto` 会把回收的 120px 又吃回去（2026-09-13 同轮实测）
+   —— 仅回收 #ai-status 而不处理自动外边距 ⇒ 折行依旧（实测 86px 未变）。
+   修法：空态下取消 note 的自动外边距（`margin-left:0`），让它与按钮【同排紧排】；
+        有文案时保持 `margin-left:auto` 把 note 推到右侧（原设计意图）。
+   ⚠️ 依据：本页 L1055 的 note 带【行内】`margin-left:auto`（行内声明胜出），
+        故此处须用 `!important` 方可覆盖 —— 属【已知取舍】，已按 T1 先例在 form.php L894 区块登记同类做法。 */
+.ff-ai-bar:has(.ai-status:empty) .ff-ai-note,
+.ai-bar:has(.ai-status:empty) .ai-t-note{
+  margin-left:0 !important;
+}
+/* ④ AI 弹窗（#ai-modal）：遮罩与内容盒命名空间化，供 Esc/遮罩点击/焦点管理配合 */
+.ai-modal-mask{overscroll-behavior:contain}
+.ai-modal-box{box-shadow:0 18px 48px rgba(0,0,0,.22)}
+.ai-modal-x:hover{color:#333}
+/* ⑤ 弹窗内可聚焦控件统一可见焦点环（键盘可达） */
+.ai-modal-box button:focus-visible,.ai-modal-box [href]:focus-visible,
+.ai-modal-box input:focus-visible,.ai-modal-box select:focus-visible,.ai-modal-box textarea:focus-visible{
+  outline:2px solid var(--brand,#0f6e56);outline-offset:2px;
+}
+/* ⑥ 触摸目标：≥36px（移动端/触屏） */
+@media(pointer:coarse){
+  .ff-ai-bar .ai-btn,.ai-bar .ai-btn{min-height:36px}
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   🔴 T1 末段：canonical 等特异性覆盖（2026-09-13 颜如栅 · S1V-T1 r5）
+   目的：使 .ai-btn.c / .w / .g 三变体在【任何加载序】下都不被
+        canonical center-common.css L170-175 `.ff-ai-bar .ai-btn`（特异性 0,2,0）压制。
+
+   实测教训：form.php 曾试引 center-common.css ⇒ 其 L170 以源序压制
+        form.css 的 `.ai-btn.w` ⇒ ⚠️风险预判/🎤 双双退回 3.34:1（AA 不达标）。
+   现按【同特异性 (0,2,0) + 置于文件末尾】书写 ⇒ 无论谁先加载都胜出。
+   ｜.ff-ai-bar X / .ai-bar X 双写：兼容双类命名（canonical + 历史别名）。
+   ═══════════════════════════════════════════════════════════════════════════ */
+/* 基础琥珀底：压深至 5.52:1（原 #B08628 仅 3.34:1，12px 属正文非大字） */
+.ff-ai-bar .ai-btn,.ai-bar .ai-btn{color:var(--white);background:#8A6116}
+.ff-ai-bar .ai-btn:hover,.ai-bar .ai-btn:hover{background:#7A5200}
+/* 蓝色主操作 */
+.ff-ai-bar .ai-btn.b,.ai-bar .ai-btn.b{color:var(--white);background:var(--brand2)}
+.ff-ai-bar .ai-btn.b:hover,.ai-bar .ai-btn.b:hover{background:#14497F}
+/* 绿色确认 */
+.ff-ai-bar .ai-btn.c,.ai-bar .ai-btn.c{color:var(--white);background:var(--success)}
+.ff-ai-bar .ai-btn.c:hover,.ai-bar .ai-btn.c:hover{background:#256428}
+/* ⚠️ 警示浅底（深棕字，6.22:1） */
+.ff-ai-bar .ai-btn.w,.ai-bar .ai-btn.w{color:#7A5200;background:#FDF1E3;box-shadow:inset 0 0 0 1px #E9C896}
+.ff-ai-bar .ai-btn.w:hover,.ai-bar .ai-btn.w:hover{color:#5C3D00;background:#F7E4CB}
+/* 🤖 通过/节点浅绿底（深绿字，6.63:1） */
+.ff-ai-bar .ai-btn.g,.ai-bar .ai-btn.g{color:#2F5D3A;background:#E5F2E9;box-shadow:inset 0 0 0 1px #BBD8C4}
+.ff-ai-bar .ai-btn.g:hover,.ai-bar .ai-btn.g:hover{color:#234A2D;background:#D2E9DA}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   🔴 T1 末段·二：**跨样式表**压制（2026-09-13 颜如栅 · S1V-T1 r8）
+   ───────────────────────────────────────────────────────────────────────────
+   实测教训（r8）：form.php 引入 canonical `center-common.css` 后，🎤 语音转写 回退 3.34:1。
+   根因【不是同表内源序，而是跨表源序】：
+     · `.ff-ai-bar .ai-btn`（center-common.css）特异性 (0,2,0)
+     · `.ff-ai-bar .ai-btn`（form.css 末段）特异性 (0,2,0) —— **完全相同**
+     · 而 center-common.css 作为【独立 <link> 加载在 form.css 之后】
+     ⇒ 特异性相同时【后加载的样式表胜】⇒ 跨表覆盖，同表内"置于末尾"【无效】。
+   修法：把本席规则提到**严格更高特异性**，而非依赖源序 ——
+     用 (0,3,0)：`.ff-ai-bar.ff-ai-bar .ai-btn`（类名重复 = 合法提权手法）
+     ⇒ (0,3,0) > canonical (0,2,0) ⇒ 任何加载序下都胜出。
+   兼容：`.ai-bar` 历史别名同步提权为 `.ai-bar.ai-bar .ai-btn`。
+   ═══════════════════════════════════════════════════════════════════════════ */
+.ff-ai-bar.ff-ai-bar .ai-btn,.ai-bar.ai-bar .ai-btn{color:var(--white);background:#8A6116}
+.ff-ai-bar.ff-ai-bar .ai-btn:hover,.ai-bar.ai-bar .ai-btn:hover{background:#7A5200}
+.ff-ai-bar.ff-ai-bar .ai-btn.b,.ai-bar.ai-bar .ai-btn.b{color:var(--white);background:var(--brand2)}
+.ff-ai-bar.ff-ai-bar .ai-btn.b:hover,.ai-bar.ai-bar .ai-btn.b:hover{background:#14497F}
+.ff-ai-bar.ff-ai-bar .ai-btn.c,.ai-bar.ai-bar .ai-btn.c{color:var(--white);background:var(--success)}
+.ff-ai-bar.ff-ai-bar .ai-btn.c:hover,.ai-bar.ai-bar .ai-btn.c:hover{background:#256428}
+.ff-ai-bar.ff-ai-bar .ai-btn.w,.ai-bar.ai-bar .ai-btn.w{color:#7A5200;background:#FDF1E3;box-shadow:inset 0 0 0 1px #E9C896}
+.ff-ai-bar.ff-ai-bar .ai-btn.w:hover,.ai-bar.ai-bar .ai-btn.w:hover{color:#5C3D00;background:#F7E4CB}
+.ff-ai-bar.ff-ai-bar .ai-btn.g,.ai-bar.ai-bar .ai-btn.g{color:#2F5D3A;background:#E5F2E9;box-shadow:inset 0 0 0 1px #BBD8C4}
+.ff-ai-bar.ff-ai-bar .ai-btn.g:hover,.ai-bar.ai-bar .ai-btn.g:hover{color:#234A2D;background:#D2E9DA}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   🔴 F2' 段：AI 工具条折行根治（2026-09-13 颜如栅 · 团队 s1v-f2p-wrap）
+   ───────────────────────────────────────────────────────────────────────────
+   现象：`.ff-ai-bar` 高度 86px = 两行（📷🎤📄 / 🎯⚠️），验收判据要求 ≤ 单行高度。
+
+   ① 真根因（**运行期实测**，非读码推断 · B.13 M1 运行期优先）：
+      `.card` 521px ⇒ `.ff-ai-bar` clientWidth **477px**、内宽 **453px**；
+      条内需占宽 = 标题 83.6 + 五按钮 477.5 + note 116.8 + 间隙 48 =
+      **725.9px** ⇒ **缺口 272.9px** ⇒ 必然折行。
+      ⚠️ 与 captain 预判的差异（如实呈报）：captain 判「空 #ai-status 占 283px，
+         令其不占位即可零外溢」。**实测该元素在最窄形（本页 477px）下仅占 120px**，
+         且**即便全弃 note 仍需 609px > 453px** ⇒ **④ 单独不足以达成单行**。
+         （captain 的 283px 应属更宽容器形下的读数；两数不矛盾，但**都不足以单独达标**。）
+
+   ② 已实施（严格按 captain 修法优先序 ④ → ②，未动 ① 加宽容器）：
+      · ④ 空 `#ai-status` 不占位 —— 见本文件 ③-b（`:empty` ⇒ flex:0 0 auto / width:0）
+      · ④′ note 的 `margin-left:auto` 回收（否则把回收的 120px 又吃回去）—— 见 ③-c
+      · ② 收窄元素 —— 本段（下方五条）
+
+   ③ ② 收窄取值（**只收水平留白，不动字号/行高/配色/圆角/触摸高度**）：
+      按钮横向 padding 14→10px（−8px × 5 = −40px）｜ 条内 gap 8→6px（−10px）
+      ｜ 标题右距 4→2px ｜ note 字号 10.5→10px
+      ⇒ 收窄后需 713.9px，**仍在 453px 之上** ⇒ **本段亦不足以单行**（见下方④结论）。
+
+   ④ 🔴 **结论（诚实呈报 · 不粉饰）**：在【本页容器宽度 453px 内宽】下，
+      **④+② 合计仅收回约 132px，距单行缺口 272.9px 尚差约 141px**
+      ⇒ **F2' 在本容器宽度下【未达标】**，达标需 captain 就下列二者择一书面裁定：
+        (a) ① 加宽容器（**须跨页回归 47 个 APP** · captain 原判须先报）—— 本席未擅动；
+        (b) 新增第 ⑤ 修法：**弹窗/折叠收起次要按钮**（如"AI 只出草案"note 移入 title 或 tooltip），
+            或**仅保留高频三按钮 + "更多"收纳** —— 属结构性改动，须 captain 批。
+      ⚠️ 本段造成的**净改善属实且可复验**（折行阈值上升、回收约 132px），
+         但**未达"单行"判据 ⇒ 不得报 pass**。
+
+   ⑤ 跨表源序提权（沿用 T1 r8 教训 · 见本文件 300-305 行）：
+      canonical `center-common.css` L167/170 与本文件特异性同为 (0,2,0)，
+      且后者作为独立 <link> **加载在 form.css 之后** ⇒ 同表内"置于末尾"无效。
+      ⇒ 本段一律以 **(0,3,0)** 书写（`.ff-ai-bar.ff-ai-bar`）确保任何加载序下胜出。
+   ═══════════════════════════════════════════════════════════════════════════ */
+.ff-ai-bar.ff-ai-bar .ai-btn,.ai-bar.ai-bar .ai-btn{padding-left:10px;padding-right:10px}
+.ff-ai-bar.ff-ai-bar{gap:6px}
+.ai-bar.ai-bar{gap:6px}
+.ff-ai-bar.ff-ai-bar .ff-ai-t,.ai-bar.ai-bar .ai-t{margin-right:2px}
+.ff-ai-bar.ff-ai-bar .ff-ai-note,.ai-bar.ai-bar .ff-ai-note{font-size:10px}
+/* ④′ 提权版：空态取消 note 自动外边距。
+   🔴 `!important` 是【必要】的（2026-09-13 颜如栅 · 运行期 CSSOM 实测定因，captain 问后核实）：
+     真因 = note 带【行内】声明 `margin-left:auto`（form.php L1055：
+        style="margin-left:auto;font-size:10.5px;color:#8A6116"）
+     ⇒ 行内声明【不参与选择器特异性比较】，**任何选择器（含 (0,3,0)）都压不过行内**
+     ⇒ 样式表内唯一能压过行内声明的手段 = `!important`（important 声明 > 行内普通声明）。
+   ⚠️ 实测对照：带 !important ⇒ margin-left=0px（生效）；去掉 !important ⇒ margin-left=133.469px（失效）。
+   ⚠️ 维护成本（已知）：后人若须再改此 margin-left，须【再加 !important 且特异性≥本行】方可覆盖。
+   ⚠️ 更彻底的解法（须另立任务、改 PHP）：把 L1055 的行内样式移入样式表 ⇒ 本行可降普通声明、撤 !important。 */
+.ff-ai-bar.ff-ai-bar:has(.ai-status:empty) .ff-ai-note,
+.ai-bar.ai-bar:has(.ai-status:empty) .ff-ai-note{margin-left:0 !important}

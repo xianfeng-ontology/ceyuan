@@ -1,0 +1,223 @@
+/* 🔒 引入平台设计令牌（2026-09-22 掘其用 · 平台级修复：本文件用到 14 个 tokens.css 变量但未引入 ⇒ 变量缺失致背景/颜色异常）。依据 tokens.css 头注的既有引用范式。 */
+@import url(tokens.css);
+/* ══════════════════════════════════════════════════════════════════════════════════════
+   entity-modeling.css — 表单实体建模（颜如栅 · 2026-09-15 · EM 线落码）
+   --------------------------------------------------------------------------------------
+   依据：APP v2 第 23 篇引用链（app-frame → app-modal → center-common → 页面专属 → smart-entry）
+   纪律：**禁用裸 hex** —— 全部走设计令牌（var(--brand)/--line/--sub…），缺省才给 fallback
+   布局：顶栏 40px 三段式 ＋ 左栏列表（含三型筛选）＋ 主区详情（承记忆 #602「主区不重复列表」）
+   ══════════════════════════════════════════════════════════════════════════════════════ */
+
+:root{
+  --em-kind-master: var(--brand, #0F6E56);
+  --em-kind-biz:    var(--brand2, #185FA5);
+  --em-kind-mgr:    var(--violet, #7B4FA6);
+  --em-kind-unknown: var(--warm-gray, #B4B2A9);
+}
+
+/* ─────────── 顶栏 40px 三段式 ─────────── */
+.em-top{
+  display:flex; align-items:center; gap:12px; height:40px; padding:0 12px;
+  background:var(--white, #fff); border-bottom:1px solid var(--gray-line, #e8e8e5);
+  position:sticky; top:0; z-index:50;
+}
+.em-top-l{ display:flex; align-items:center; gap:8px; flex:0 0 auto; }
+.em-top-c{ flex:1 1 auto; display:flex; justify-content:center; min-width:0; overflow:hidden; }
+.em-top-r{ display:flex; align-items:center; gap:8px; flex:0 0 auto; }
+.em-back{ font-size:12px; color:var(--brand2, #185FA5); text-decoration:none; }
+.em-back:hover{ text-decoration:underline; }
+.em-title{ font-size:13px; font-weight:600; color:var(--ink, #1f2937); white-space:nowrap; }
+.em-badge{
+  font-size:10.5px; color:var(--brand, #0F6E56); background:var(--brand-soft, #E7F8F1);
+  padding:1px 7px; border-radius:9px; white-space:nowrap;
+}
+.em-stat{ font-size:11.5px; color:var(--sub, #8A877E); white-space:nowrap; }
+
+/* 三型页签（顶栏中段） */
+.em-tabs{ display:flex; gap:4px; overflow:hidden; }
+.em-tab{
+  border:1px solid var(--line-2, #E0E0DC); background:var(--white, #fff); color:var(--gray-3, #6b6b66);
+  border-radius:8px; padding:3px 10px; font-size:12px; cursor:pointer; white-space:nowrap;
+  transition:all .15s;
+}
+.em-tab:hover{ border-color:var(--brand, #0F6E56); color:var(--brand, #0F6E56); }
+.em-tab.on{ background:var(--brand, #0F6E56); color:var(--white, #fff); border-color:var(--brand, #0F6E56); font-weight:600; }
+.em-tab i{ font-style:normal; opacity:.75; font-size:11px; }
+
+/* ─────────── 主体 ─────────── */
+.em-wrap{ display:flex; height:calc(100vh - 40px); background:var(--cream, #F7F6F2); }
+.em-left{
+  width:280px; flex:0 0 280px; background:var(--white, #fff);
+  border-right:1px solid var(--gray-line, #e8e8e5); display:flex; flex-direction:column; overflow:hidden;
+}
+.em-search{ padding:8px 10px; border-bottom:1px solid var(--line, #F0EFEC); }
+.em-search input{
+  width:100%; padding:6px 9px; border:1px solid var(--line-2, #E0E0DC); border-radius:7px;
+  font-size:12px; box-sizing:border-box; outline:none;
+}
+.em-search input:focus{ border-color:var(--brand, #0F6E56); box-shadow:0 0 0 2px var(--brand-soft, #E7F8F1); }
+.em-leftstat{ padding:8px 12px; font-size:11.5px; color:var(--gray-3, #6b6b66); border-bottom:1px solid var(--line, #F0EFEC); }
+.em-spec-line{ font-size:10.5px; color:var(--sub, #8A877E); margin-top:2px; }
+.em-list{ flex:1; overflow-y:auto; }
+.em-item{ padding:8px 12px; border-bottom:1px solid var(--line, #F0EFEC); cursor:pointer; transition:background .12s; }
+.em-item:hover{ background:var(--brand-soft, #E7F8F1); }
+.em-item.on{ background:var(--brand-soft, #E7F8F1); border-left:3px solid var(--brand, #0F6E56); padding-left:9px; }
+.em-item-t{ font-size:12.5px; color:var(--ink, #1f2937); font-weight:500; }
+.em-item-s{ font-size:10.5px; color:var(--sub, #8A877E); margin-top:2px; display:flex; align-items:center; gap:5px; }
+.em-track{ font-size:9.5px; padding:0 4px; border-radius:3px; background:var(--line, #F0EFEC); color:var(--gray-3, #6b6b66); }
+.em-track-master{ background:#E7F8F1; color:var(--brand, #0F6E56); }
+.em-track-onto{ background:#EEF4FB; color:var(--brand2, #185FA5); }
+.em-empty{ padding:24px 14px; text-align:center; color:var(--sub, #8A877E); font-size:12px; line-height:1.8; }
+.em-dim{ color:var(--sub, #8A877E); }
+
+/* ─────────── 主区 ─────────── */
+.em-main{ flex:1; overflow-y:auto; padding:14px; min-width:0; }
+.em-placeholder{ text-align:center; padding:70px 20px; color:var(--sub, #8A877E); }
+.em-ph-icon{ font-size:40px; opacity:.5; }
+.em-ph-t{ font-size:15px; margin-top:8px; color:var(--gray-3, #6b6b66); font-weight:500; }
+.em-ph-d{ font-size:12px; margin-top:8px; line-height:1.9; }
+
+.em-card{ background:var(--white, #fff); border:1px solid var(--gray-line, #e8e8e5); border-radius:12px; overflow:hidden; }
+.em-card-h{ display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--line, #F0EFEC); flex-wrap:wrap; }
+.em-card-t{ font-size:14px; color:var(--ink, #1f2937); }
+.em-card-k{ font-size:11px; background:var(--line, #F0EFEC); padding:2px 7px; border-radius:5px; color:var(--gray-3, #6b6b66); }
+.em-grow{ flex:1; }
+.em-kind-chip{ font-size:11.5px; padding:2px 9px; border-radius:10px; font-weight:600; }
+.em-kind-master{ background:#E7F8F1; color:var(--em-kind-master); }
+.em-kind-biz{ background:#EEF4FB; color:var(--em-kind-biz); }
+.em-kind-mgr{ background:#F4EEFB; color:var(--em-kind-mgr); }
+.em-kind-unknown{ background:var(--line, #F0EFEC); color:var(--gray-3, #6b6b66); }
+.em-lock{ font-size:11px; padding:2px 8px; border-radius:8px; }
+.em-ok{ background:#E7F8F1; color:var(--brand, #0F6E56); }
+.em-no{ background:#FDEBE8; color:var(--red-2, #A32D2D); }
+.em-card-b{ display:flex; gap:18px; padding:10px 14px; flex-wrap:wrap; }
+.em-kv{ font-size:11.5px; color:var(--sub, #8A877E); }
+.em-kv b{ color:var(--ink, #1f2937); font-weight:600; margin-left:5px; }
+
+/* 类型说明条（三型差异化配色） */
+.em-flowspec{ margin-top:10px; border:1px solid var(--gray-line, #e8e8e5); border-radius:10px; padding:10px 14px; background:var(--white, #fff); }
+.em-flowspec.em-fs-master{ border-left:4px solid var(--em-kind-master); }
+.em-flowspec.em-fs-biz{ border-left:4px solid var(--em-kind-biz); }
+.em-flowspec.em-fs-mgr{ border-left:4px solid var(--em-kind-mgr); }
+.em-flowspec.em-fs-unknown{ border-left:4px solid var(--em-kind-unknown); }
+.em-fs-row{ display:flex; align-items:baseline; gap:8px; font-size:12px; padding:2px 0; }
+.em-fs-row span{ color:var(--sub, #8A877E); min-width:74px; }
+.em-fs-row b{ color:var(--ink, #1f2937); }
+.em-fs-row em{ font-style:normal; font-size:11px; color:var(--sub, #8A877E); }
+.em-fs-desc{ font-size:11px; color:var(--sub, #8A877E); margin-top:6px; line-height:1.7; border-top:1px dashed var(--line, #F0EFEC); padding-top:6px; }
+
+/* 提示条 */
+.em-alert{ margin-top:10px; border:1px solid #F3D6D0; background:#FFF8F7; border-radius:10px; padding:10px 14px; font-size:12px; color:#8A3A32; line-height:1.7; }
+.em-alert-a{ margin-top:8px; display:flex; gap:8px; flex-wrap:wrap; }
+
+/* 字段表 */
+.em-sec{ margin-top:12px; background:var(--white, #fff); border:1px solid var(--gray-line, #e8e8e5); border-radius:12px; overflow:hidden; }
+.em-sec-h{ display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line, #F0EFEC); font-size:13px; }
+.em-tbl{ width:100%; border-collapse:collapse; font-size:12px; }
+.em-tbl th{ text-align:left; padding:8px 14px; background:var(--cream, #F7F6F2); color:var(--gray-3, #6b6b66); font-weight:500; font-size:11.5px; border-bottom:1px solid var(--line, #F0EFEC); }
+.em-tbl td{ padding:7px 14px; border-bottom:1px solid var(--line, #F0EFEC); color:var(--ink, #1f2937); }
+.em-tbl tr:hover td{ background:var(--cream, #F7F6F2); }
+.em-tbl code{ background:var(--line, #F0EFEC); padding:1px 6px; border-radius:4px; font-size:11px; }
+.em-type{ font-size:11px; background:#EEF4FB; color:var(--brand2, #185FA5); padding:1px 7px; border-radius:5px; }
+.em-req{ color:var(--red-2, #A32D2D); font-size:11px; }
+
+/* 🔴 P-3 · 字段权限态徽标（颜如栅 2026-09-15 · EM-05 F2）
+   ★ 核心：**unconfigured 必须与"已配置"视觉上截然不同** —— 用【空心灰 + 斜体 + 虚线边】
+     表达"这里没设防"，避免管理者把「没配过」误读成「配好了」（EM-05 F2：安全误判比不设防更危险） */
+.em-perm{ font-size:11px; padding:1px 7px; border-radius:5px; white-space:nowrap; }
+.em-perm-write{ background:#E7F8F1; color:var(--brand, #0F6E56); }
+.em-perm-read{ background:#EEF4FB; color:var(--brand2, #185FA5); }
+.em-perm-mask{ background:#FFF4E5; color:#8A5A00; }
+.em-perm-hidden{ background:#FDEBE8; color:var(--red-2, #A32D2D); }
+.em-perm-un{
+  background:transparent; color:var(--sub, #8A877E);
+  border:1px dashed var(--line-2, #E0E0DC);
+  font-style:italic;
+}
+
+/* 🆕 二期 · 业务域条（老路：业务型"定义业务域，业务域角色：起草-提交-复核-核定，可一人兼多"） */
+.em-domain{ margin-top:10px; border:1px solid var(--gray-line, #e8e8e5); border-radius:10px; padding:10px 14px; background:var(--white, #fff); }
+.em-domain-h{ display:flex; align-items:center; gap:8px; font-size:12.5px; margin-bottom:6px; }
+.em-domain-h b{ color:var(--ink, #1f2937); }
+.em-domain-roles{ display:flex; gap:8px; flex-wrap:wrap; }
+.em-dr{ font-size:11px; border:1px solid var(--line-2, #E0E0DC); border-radius:7px; padding:3px 9px; color:var(--gray-3, #6b6b66); }
+.em-dr b{ color:var(--ink, #1f2937); }
+.em-dr em{ font-style:normal; color:var(--sub, #8A877E); margin-left:4px; }
+.em-dr.on{ background:var(--brand-soft, #E7F8F1); border-color:var(--brand, #0F6E56); color:var(--brand, #0F6E56); }
+.em-acts-col{ flex-direction:column; align-items:flex-start; gap:6px; }
+.em-acts-col .em-btn{ width:auto; }
+
+/* 按钮 */
+.em-btn{
+  border:1px solid var(--line-2, #E0E0DC); background:var(--white, #fff); color:var(--gray-3, #6b6b66);
+  border-radius:8px; padding:5px 12px; font-size:12px; cursor:pointer; text-decoration:none; display:inline-block;
+}
+.em-btn:hover{ border-color:var(--brand, #0F6E56); color:var(--brand, #0F6E56); }
+.em-btn-p{ background:var(--brand, #0F6E56); color:var(--white, #fff); border-color:var(--brand, #0F6E56); }
+.em-btn-p:hover{ color:var(--white, #fff); filter:brightness(1.08); }
+.em-btn-b{ background:var(--brand2, #185FA5); color:var(--white, #fff); border-color:var(--brand2, #185FA5); }
+.em-btn-b:hover{ color:var(--white, #fff); filter:brightness(1.08); }
+.em-btn-g{ background:var(--violet, #7B4FA6); color:var(--white, #fff); border-color:var(--violet, #7B4FA6); }
+.em-btn-g:hover{ color:var(--white, #fff); filter:brightness(1.08); }
+.em-mini{ border:1px solid var(--line-2, #E0E0DC); background:none; border-radius:6px; padding:2px 8px; font-size:11px; cursor:pointer; color:var(--gray-3, #6b6b66); margin-right:4px; }
+.em-mini:hover{ border-color:var(--brand, #0F6E56); color:var(--brand, #0F6E56); }
+.em-mini-d:hover{ border-color:var(--red-2, #A32D2D); color:var(--red-2, #A32D2D); }
+.em-acts{ display:flex; gap:8px; padding:10px 14px; flex-wrap:wrap; }
+.em-note{ font-size:11px; padding:0 14px 12px; line-height:1.7; }
+
+/* 页内浮层 */
+.em-ov{ position:fixed; inset:0; background:rgba(15,23,42,.42); z-index:9000; display:flex; align-items:flex-start; justify-content:center; padding:60px 12px; overflow:auto; }
+.em-ov-box{ background:var(--white, #fff); border-radius:14px; width:min(800px,94vw); box-shadow:0 12px 40px rgba(0,0,0,.18); overflow:hidden; }
+.em-ov-h{ display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--line-2, #E0E0DC); font-size:13px; }
+.em-ov-b{ padding:14px; max-height:60vh; overflow:auto; }
+.em-ov-f{ display:flex; gap:8px; justify-content:flex-end; padding:10px 14px; border-top:1px solid var(--line, #F0EFEC); }
+.em-x{ border:none; background:none; font-size:15px; cursor:pointer; color:var(--sub, #8A877E); padding:2px 8px; border-radius:6px; }
+.em-x:hover{ background:var(--line, #F0EFEC); }
+.em-f{ margin-bottom:10px; }
+.em-f label{ display:block; font-size:11.5px; color:var(--sub, #8A877E); margin-bottom:3px; }
+.em-f input[type=text], .em-f input:not([type]), .em-f select, .em-f input[type=number]{
+  width:100%; padding:6px 9px; border:1px solid var(--line-2, #E0E0DC); border-radius:7px; font-size:12px; box-sizing:border-box; outline:none;
+}
+.em-f input:focus, .em-f select:focus{ border-color:var(--brand, #0F6E56); box-shadow:0 0 0 2px var(--brand-soft, #E7F8F1); }
+.em-f2{ display:flex; gap:10px; }
+.em-f2 > div{ flex:1; }
+
+/* 窄屏 */
+@media (max-width: 900px){
+  .em-left{ width:220px; flex-basis:220px; }
+  .em-badge{ display:none; }
+}
+
+.em-domsel{ font-size:11.5px; padding:3px 8px; border:1px solid var(--line-2, #E0E0DC); border-radius:7px; background:var(--white, #fff); outline:none; }
+.em-domsel:focus{ border-color:var(--brand, #0E6E56); }
+
+
+/* 🆕 三期 · 子表主外键（颜如栅 2026-09-15 · 老路：「主表唯一，子表可多个」） */
+.em-sub{ border-bottom:1px solid var(--line, #F0EFEC); padding:9px 14px; }
+.em-sub:last-child{ border-bottom:none; }
+.em-sub-h{ display:flex; align-items:center; gap:8px; font-size:12.5px; flex-wrap:wrap; }
+.em-sub-h b{ color:var(--ink, #1f2937); }
+.em-sub-h code{ background:var(--line, #F0EFEC); padding:1px 6px; border-radius:4px; font-size:11px; }
+.em-sub-cols{ display:flex; gap:5px; flex-wrap:wrap; margin-top:6px; }
+.em-col{ font-size:10.5px; background:var(--cream, #F7F6F2); border:1px solid var(--line, #F0EFEC); border-radius:5px; padding:1px 7px; color:var(--gray-3, #6b6b66); }
+.em-col i{ color:var(--red-2, #A32D2D); font-style:normal; }
+/* 可点击的权限徽标（把"看见没设防"变成"能立刻设防"）*/
+.em-perm-click{ cursor:pointer; transition:filter .12s; }
+.em-perm-click:hover{ filter:brightness(.94); box-shadow:0 0 0 2px var(--brand-soft, #E7F8F1); }
+
+/* 已配规则但不适用当前用户（实测补：与「未配置」区分，防管理员误判）*/
+.em-perm-other{ background:#FFF8EC; color:#8A5A00; border:1px solid #F0DCB8; }
+
+
+/* 🆕 三期 · 子表关联机制（颜如栅 2026-09-15 · 老路：「要把机制说明白，是通过 json 还是 table」） */
+.em-mech{ font-size:10.5px; padding:1px 8px; border-radius:9px; white-space:nowrap; }
+.em-mech-json{ background:#EEF4FB; color:var(--brand2, #185FA5); }
+.em-mech-table{ background:#E7F8F1; color:var(--brand, #0F6E56); }
+.em-mech-mis{ background:#FFF4E5; color:#8A5A00; }
+.em-rel{ font-size:11px; color:var(--gray-3, #6b6b66); line-height:1.85; padding:2px 0 0 2px; }
+.em-rel code{ background:var(--line, #F0EFEC); padding:1px 5px; border-radius:4px; font-size:10.5px; }
+.em-mech-tip{ margin:10px 14px 6px; border-radius:9px; padding:9px 12px; font-size:12px; line-height:1.7; }
+.em-mech-ok{ background:#E7F8F1; border:1px solid #BFE5D8; color:#0B5A46; }
+.em-mech-warn{ background:#FFF8EC; border:1px solid #F0DCB8; color:#8A5A00; }
+.em-mech-info{ background:var(--cream, #F7F6F2); border:1px solid var(--line-2, #E0E0DC); color:var(--gray-3, #6b6b66); }
+.em-mech-why{ font-size:11px; margin-top:4px; opacity:.9; }

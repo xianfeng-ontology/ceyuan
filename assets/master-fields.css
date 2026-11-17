@@ -1,0 +1,39 @@
+/* 🔒 引入平台设计令牌（2026-09-22 掘其用 · 平台级修复：本文件用到 6 个 tokens.css 变量但未引入 ⇒ 变量缺失致背景/颜色异常）。依据 tokens.css 头注的既有引用范式。 */
+@import url(tokens.css);
+body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#F5F6F8;color:#2C2C2A;padding:20px}
+.wrap{max-width:1200px;margin:0 auto}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.top h1{font-size:17px;font-weight:500}
+.top .back{font-size:12px;color:var(--brand2);text-decoration:none}
+.top select{padding:6px 10px;border:1px solid var(--cream-2);border-radius:8px;font-size:12.5px}
+.msg{background:#EAF3DE;color:#3B6D11;padding:8px 14px;border-radius:8px;font-size:12.5px;margin-bottom:14px}
+.split{display:flex;gap:16px;align-items:flex-start}
+.left{width:340px;flex-shrink:0;background:var(--white);border:1px solid #E8E8E5;border-radius:12px;padding:16px;position:sticky;top:16px}
+.left h3{font-size:13px;font-weight:500;margin:0 0 12px;color:#444441}
+.frm label{display:block;font-size:11.5px;color:var(--gray-4);margin:10px 0 4px}
+.frm input,.frm select{width:100%;padding:7px 10px;border:1px solid var(--cream-2);border-radius:8px;font-size:12.5px;box-sizing:border-box}
+.frm .row2{display:flex;gap:8px}
+.frm .row2>div{flex:1}
+.frm .row3{display:flex;gap:8px}
+.frm .row3>div{flex:1}
+.frm .chk{display:flex;align-items:center;gap:6px;margin-top:10px}
+.frm .chk input{width:auto}
+.frm button{margin-top:14px}
+.right{flex:1;min-width:0}
+.stat{font-size:12px;color:#888780;margin-bottom:10px}
+.tab-sec{background:var(--white);border:1px solid #E8E8E5;border-radius:12px;margin-bottom:14px;overflow:hidden}
+.tab-sec .ts-t{font-size:12.5px;font-weight:500;padding:10px 16px;background:#FAFBFA;border-bottom:1px solid #F0EFEC;color:var(--brand2)}
+.tab-sec .ts-b{padding:10px 16px}
+.grp{font-size:11.5px;color:var(--gray-4);margin:10px 0 6px;font-weight:500}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;color:var(--gray-4);font-weight:500;padding:5px 8px;border-bottom:1px solid #F0EFEC;font-size:11px}
+td{padding:5px 8px;border-bottom:1px solid #F5F4F0;font-size:11.5px}
+tr:hover{background:#FAFBFA}
+.badge{display:inline-block;padding:1px 8px;border-radius:8px;font-size:10.5px}
+.b-manual{background:#E6F1FB;color:var(--brand2)}
+.b-stat{background:#FAEEDA;color:var(--amber)}
+.b-api{background:#FBEAF0;color:#993556}
+.b-off{opacity:.45}
+.op a{color:var(--brand2);text-decoration:none;margin-right:8px;font-size:11px}
+.op a.red{color:var(--red-2)}
+.cnt{font-size:11px;color:#888780}

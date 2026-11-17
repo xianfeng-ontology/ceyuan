@@ -1,0 +1,8 @@
+/* 🔒 引入平台设计令牌（2026-09-22 掘其用 · 平台级修复：本文件用到 2 个 tokens.css 变量但未引入 ⇒ 变量缺失致背景/颜色异常）。依据 tokens.css 头注的既有引用范式。 */
+@import url(tokens.css);
+﻿
+/* 🔥 快捷审批（2026-08-16 同步 portal） */
+.td-act-ok{background:#e1f5ee;color:var(--brand);border:1px solid #bbd8c4;margin-right:4px;cursor:pointer}
+.td-act-ok:hover{background:var(--brand);color:#fff}
+.td-act-no{background:#fcebeb;color:var(--red-2);border:1px solid #f7c1c1;margin-right:4px;cursor:pointer}
+.td-act-no:hover{background:var(--red-2);color:#fff}

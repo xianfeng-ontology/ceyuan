@@ -1,0 +1,23 @@
+/* 🔒 引入平台设计令牌（2026-09-22 掘其用 · 平台级修复：本文件用到 4 个 tokens.css 变量但未引入 ⇒ 变量缺失致背景/颜色异常）。依据 tokens.css 头注的既有引用范式。 */
+@import url(tokens.css);
+body{margin:0;background:var(--p-bg,#F5F4F0);font-family:var(--font-sans,"PingFang SC","Microsoft YaHei",sans-serif);color:#2C2C2A}
+.wrap{max-width:1080px;margin:0 auto;padding:18px}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.top h1{font-size:17px;font-weight:500;margin:0}
+.dom-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.dom-tabs a{padding:6px 14px;border-radius:8px;font-size:13px;text-decoration:none;color:#444;background:var(--white);border:1px solid #E0E0DC}
+.dom-tabs a.on{background:var(--brand2);color:var(--white);border-color:var(--brand2)}
+.panel{background:var(--white);border:1px solid #E0E0DC;border-radius:12px;padding:16px;margin-bottom:14px}
+.tree-row{display:flex;align-items:center;gap:8px;padding:3px 0}
+.tree-row .nm{cursor:pointer;display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:7px;font-size:13px}
+.tree-row .nm:hover{background:#E6F1FB}
+.tree-row .nm .cc{font-family:monospace;font-size:10.5px;color:#888;background:var(--cream);padding:1px 5px;border-radius:4px}
+.tree-row .ops{opacity:0;transition:.15s}
+.tree-row:hover .ops{opacity:1}
+.tree-row .ops a{font-size:11px;color:var(--brand2);text-decoration:none;margin-left:4px;cursor:pointer}
+.tree-row .ops a.del{color:var(--red-2)}
+.leaf .nm{background:#EAF3DE;color:#3B6D11}
+.stat{font-size:12px;color:#888}
+#addBox{display:none;background:#F8F9FB;border:1px dashed #B5D4F4;border-radius:10px;padding:12px;margin-top:10px}
+#addBox input,#addBox select{padding:6px 10px;border:1px solid #D3D1C7;border-radius:7px;font-size:12.5px;margin-right:6px}
+.msg{font-size:12px;margin-top:8px;min-height:16px}

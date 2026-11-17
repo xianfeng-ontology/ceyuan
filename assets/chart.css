@@ -1,0 +1,104 @@
+/* 🔒 引入平台设计令牌（2026-09-22 掘其用 · 平台级修复：本文件用到 23 个 tokens.css 变量但未引入 ⇒ 变量缺失致背景/颜色异常）。依据 tokens.css 头注的既有引用范式。 */
+@import url(tokens.css);
+/* chart.css —— 图表层样式（S2 · 掘其用 2026-09-16 独立设计）
+   铁律：本文件【零裸色值】——全部颜色走 assets/tokens.css 的 var(--token)（颜如栅口径）。
+   容器一律 min-height，禁固定 height（不锁死、随内容长高）。 */
+
+/* ── 图卡壳 ── */
+.cr-card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; box-sizing: border-box; }
+.cr-hd { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.cr-title { font-size: 13px; font-weight: 600; color: var(--ink); }
+.cr-sub { font-size: 11px; color: var(--sub); }
+
+/* ── 画布（min-height · 自适应宽）── */
+.cr-chart { width: 100%; min-height: 180px; }
+.cr-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.cr-chart--kpi { min-height: 96px; }
+
+/* ── 三态（触感通口径：必现 · 空态给指引 · 错态持久） ── */
+.cr-loading, .cr-empty, .cr-error {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 180px; font-size: 12px; border-radius: 10px; padding: 10px; text-align: center;
+}
+.cr-loading { color: var(--sub); background: var(--bg); }
+.cr-empty { color: var(--sub); background: var(--bg-warm); border: 1px dashed var(--line); }
+.cr-error { color: var(--red-2); background: var(--red-soft-2); border: 1px solid var(--red-soft-3); }
+.cr-hint { font-size: 11px; color: var(--sub); display: block; margin-top: 4px; }
+
+/* ── 轴 / 网格 / 刻度 ── */
+.cr-axis { stroke: var(--line); stroke-width: 1; }
+.cr-grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3; }
+.cr-ref { stroke: var(--gray-3); stroke-width: 1; stroke-dasharray: 5 4; }
+.cr-tick { fill: var(--sub); font-size: 10.5px; }
+.cr-tick--strong { fill: var(--ink); font-size: 11px; }
+.cr-ref-label { fill: var(--gray-4); font-size: 10px; }
+
+/* ── 序列（功能色 ≤15% · 状态色 <5%） ── */
+.cr-line { fill: none; stroke: var(--brand); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.cr-line--2 { fill: none; stroke: var(--brand2); stroke-width: 2; stroke-dasharray: 4 3; }
+.cr-area { fill: var(--brand-soft); stroke: none; }
+.cr-dot { fill: var(--brand); stroke: var(--card); stroke-width: 1.5; }
+.cr-dot--bad { fill: var(--red); }
+.cr-dot--2 { fill: var(--brand2); }
+.cr-bar { fill: var(--brand); }
+.cr-bar--2 { fill: var(--brand2); }
+.cr-bar--neg { fill: var(--red); }
+.cr-bar--muted { fill: var(--gray-3); }
+
+/* 构成类：6 色轮转（全 token） */
+.cr-s1 { fill: var(--brand); } .cr-s2 { fill: var(--brand2); } .cr-s3 { fill: var(--violet); }
+.cr-s4 { fill: var(--gold-4); } .cr-s5 { fill: var(--success); } .cr-s6 { fill: var(--gray-3); }
+.cr-hole { fill: var(--card); }
+.cr-slice-label { fill: var(--white); font-size: 10.5px; }
+
+/* ── 雷达 ── */
+.cr-radar-grid { fill: none; stroke: var(--line); stroke-width: 1; }
+.cr-radar-web { fill: none; stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3; }
+.cr-radar-area { fill: var(--brand-soft); stroke: var(--brand); stroke-width: 2; }
+.cr-radar-dot { fill: var(--brand); }
+
+/* ── 指标卡 ── */
+.cr-kpi-val { fill: var(--ink); font-size: 26px; font-weight: 700; }
+.cr-kpi-unit { fill: var(--sub); font-size: 11px; }
+.cr-kpi-delta-up { fill: var(--success); font-size: 11px; }
+.cr-kpi-delta-down { fill: var(--red); font-size: 11px; }
+.cr-kpi-note { fill: var(--sub); font-size: 11px; }
+.cr-kpi-spark { fill: none; stroke: var(--brand2); stroke-width: 1.5; }
+
+/* ── 交互（动效 120–240ms · 颜如栅口径） ── */
+.cr-el { transition: opacity 120ms ease, fill 120ms ease; }
+.cr-el:hover { opacity: .82; }
+.cr-chart[data-anim="on"] .cr-bar, .cr-chart[data-anim="on"] .cr-area { transition: opacity 120ms ease; }
+
+/* ── 演示/验收页布局（dev 件 · 走类不走内嵌 style） ── */
+.cr-demo { padding: 12px; background: var(--bg); }
+.cr-demo-hd { font-size: 14px; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
+.cr-demo-sub { font-size: 11px; color: var(--sub); margin-bottom: 10px; }
+.cr-demo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.cr-demo-wide { grid-column: 1 / -1; }
+
+/* ── 图表设计器（BT02 · S3）页内件（复用 .wrap/.tree/.main + .f4grid + .sec） ── */
+.cr-list-item { padding: 6px 8px; border-radius: 8px; cursor: pointer; font-size: 12.5px; color: var(--ink); }
+.cr-list-item:hover { background: var(--hover-soft); }
+.cr-list-item.on { background: var(--brand-soft); color: var(--brand-deep); font-weight: 600; }
+.cr-list-item .meta { display: block; font-size: 10.5px; color: var(--sub); margin-top: 2px; }
+.cr-stat { font-size: 11.5px; color: var(--sub); min-height: 16px; margin: 6px 0; }
+.cr-stat.is-err { color: var(--red-2); }
+.cr-stat.is-ok { color: var(--green-deep); }
+.cr-hint-line { font-size: 11px; color: var(--sub); margin-top: 4px; }
+.cr-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.cr-toolbar-search { display: flex; gap: 6px; padding: 6px 8px; }
+.cr-toolbar-search input { flex: 1; min-width: 0; height: 30px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 7px; font-size: 12.5px; box-sizing: border-box; }
+.cr-mini { height: 30px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--card); color: var(--ink); font-size: 12.5px; cursor: pointer; }
+.cr-mini:hover { background: var(--hover-soft); }
+.cr-mini:disabled { opacity: .5; cursor: not-allowed; }
+.cr-mini--p { background: var(--brand); border-color: var(--brand); color: var(--white); }
+.cr-mini--p:hover { background: var(--brand-deep); }
+
+/* ── 联动看板（CB03 · S4）面包屑芯片 ── */
+.cr-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; cursor: pointer; }
+.cr-chip.on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-deep); font-weight: 600; }
+.cr-chip.on:hover { background: var(--green-soft-2); }
+
+
+

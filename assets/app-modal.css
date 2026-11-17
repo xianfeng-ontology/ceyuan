@@ -1,0 +1,112 @@
+/* 🔒 引入平台设计令牌（2026-09-22 掘其用 · 平台级修复：本文件用到 7 个 tokens.css 变量但未引入 ⇒ 变量缺失致背景/颜色异常）。依据 tokens.css 头注的既有引用范式。 */
+@import url(tokens.css);
+/* ═══ app-modal.css — 标准编辑弹窗（AppModal · 智味 2026-08-29 第0步地基）
+    约定④：新增/编辑 = 1280×960 标准弹窗（min(1280px,94vw) 降级）
+    用法：页面 link 引入本文件；弹窗容器用 .se-dlg（smart-entry 体系）加 .wide 类：
+      <div class="se-dlg wide"><div class="db">…</div></div>
+    或 openDlg(title, body, btns, true) 传第4参 true 自动加 .wide。
+    本文件只定义弹窗尺寸与弹窗内按钮，不动 smart-entry.css 基础样式（共享资产只读）。═══ */
+
+/* ④ 标准编辑弹窗：1280×960（老路 2026-09-02 拍板：固定 1280 + 窄屏横向滚动，不响应式压缩） */
+.se-dlg:not(.on) .db{width:min(860px,94vw)} /* 无档位兜底（mcDlg 默认），档位类覆盖 */
+.se-dlg.wide .db{width:1280px;max-width:1280px;flex-shrink:0;max-height:88vh}
+.se-dlg.wide .db-body{max-height:calc(88vh - 60px);overflow:auto;padding:10px}
+
+/* ═══ 弹窗五档标准尺寸（老路 2026-08-29 定：1280×960 / 800×600 / 600×400 / 400×300 / 300×200）
+     根据内容实际选择，不得随意使用其他尺寸；用法：.se-dlg.d800 / .se-dlg.d600 … ═══ */
+/* 🔴 档位表（**已修 max-height** —— 颜如栅 2026-09-15 · 老路报「弹窗两个滚动条」）
+   ★ 原各档都带 `max-height` ⇒ **内层 `.db` 自己会滚** ⇒ 与**外层 `.am-mask` 的滚动**叠加 = **两根**
+   ★ 现**全部解除 `max-height`** ⇒ **弹窗随内容自然撑开** ⇒ 纵向**只有外层 `.am-mask` 一根** ✓
+   ★ **宽度仍固定**（各档宽度是"布局契约"，必须保留）；**只去掉高度限制**。 */
+.se-dlg.d1280 .db{width:1280px;max-width:1280px;flex-shrink:0}
+.se-dlg.d800 .db{width:min(800px,92vw)}
+.se-dlg.d600 .db{width:min(600px,90vw)}
+.se-dlg.d400 .db{width:min(400px,88vw)}
+.se-dlg.d300 .db{width:min(300px,86vw)}
+.se-dlg.d800 .db-body,.se-dlg.d600 .db-body,.se-dlg.d400 .db-body,.se-dlg.d300 .db-body{overflow:auto;padding:10px}
+/* N1（2026-09-02 老路拍板）：1280 固定 + 窄屏横向滚动。flex-shrink:0 防 flex 压缩（smart-entry .se-dlg 是 flex 居中），overflow:auto 供窄屏滚动不被裁剪 */
+/* 🔴🔴 **修复「弹窗两个滚动条」（颜如栅 2026-09-15 · 老路报「弹出的窗口 两个滚动条。没必要呀」）**
+   ------------------------------------------------------------------------------------------
+   ★ **根因（实测 · 两层各一根）**：
+     · 本行原 `overflow:auto` ⇒ `.se-dlg` **纵向也出滚动条**（实测内容 1644px 时 `scrollH>clientH`）
+     · 外层 `.am-mask{overflow:auto}` 也有 ⇒ **第二根**
+   ★ **实测坑：`overflow-x:auto` + `overflow-y:visible` 会被浏览器【提升为 `overflow-y:auto`】**
+     （CSS 规范：一个方向非 visible 时，另一方向的 visible 计算为 auto）
+     ⇒ **只改 overflow 无效**（实测 `dlgComputedOverflowY` 仍是 `auto`）。
+   ★ **正解：内层不再"限高"** ⇒ **内容把弹窗自然撑开** ⇒ **纵向只由外层 `.am-mask` 滚一根**
+     · `.am-mask{overflow:auto}` 承担**唯一纵向滚动**（其 `align-items:flex-start` 保证从顶部展开）
+     · `.db` **解除 `max-height`**（原 `min(960px,90vh)` 是"内层自己也滚"的根源）
+     · `.se-dlg` 保留**横向**滚动（N1 设计意图：1280 固定宽在窄屏可横滑）
+   ★ 保留 `.db-body` 的滚动仅针对**明确需要内滚的档位**（d800/d600/d400/d300）—— d1280 主编辑不动它。 */
+.se-dlg{overflow-x:auto;overflow-y:visible}
+.am-mask>.se-dlg .db{max-height:none}
+
+/* 弹窗按钮（openDlg 的 .btn 不在 .acts 作用域 → 独立定义，对齐 .btn 体系） */
+.se-dlg .btn{padding:6px 14px;border-radius:8px;font-size:12.5px;cursor:pointer;border:none;color:#fff}
+.se-dlg .btn.p{background:var(--brand,#0f6e56)}
+.se-dlg .btn.b{background:var(--blue-deep,var(--brand2,#185fa5))}
+.se-dlg .btn.g{background:#f0f2f5;color:#555;border:1px solid #e0e0dc}
+.se-dlg .btn.r{background:var(--red,#dc2626)}
+.se-dlg .btn.w{background:#fff;color:#854f0b;border:1px solid #e8c57a}
+.se-dlg .btn:hover{filter:brightness(1.08)}
+.se-dlg .btn:active{filter:brightness(.95)}
+.se-dlg .btn:disabled{opacity:.5;cursor:not-allowed}
+/* 弹窗内通用控件（radio/checkbox/select 原生） */
+.se-dlg input[type=radio],.se-dlg input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--brand,#0f6e56);cursor:pointer}
+.se-dlg label.opt{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;cursor:pointer;white-space:nowrap}
+
+/* ═══ 弹窗 4 列表单布局（老路 2026-08-29 定 · 通用）
+    1280px 弹窗 4 列：每列 = [10][label 80px 右对齐][控件区(输入+辅助小图标) 弹性 ~220px][10]
+    单行高 36px（控件 30px = 36-3-3）；列间隔 20px；左右 10px 边距
+    多行：高 66px（= 2 单行 36×2-6），占 2 列(.f4m)或整行(.f4rich 富文本)
+    组合：A 1多行:1多行 ｜ B 1多行:(单行+单行) ｜ C (单行+单行):1多行 ｜ D 多行整行富文本 ═══ */
+.f4grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:36px;grid-auto-flow:row;gap:8px 20px;padding:0 10px;align-items:stretch}
+.f4grid .f4i{display:flex;align-items:center;min-width:0;height:36px}
+.f4grid label{width:80px;flex-shrink:0;font-size:11px;color:var(--sub,#6b7280);text-align:right;padding-right:6px;line-height:1.3;box-sizing:border-box}
+.f4grid .ast-wrap{flex:1;min-width:0;display:flex;align-items:center;gap:2px;height:30px}
+/* 文本/下拉/多行统一控件 */
+.f4grid input[type=text],.f4grid input:not([type]),.f4grid select,.f4grid textarea{
+  height:30px;padding:3px 9px;border:1px solid #e0e0dc;border-radius:7px;font-size:12.5px;box-sizing:border-box;width:100%;color:var(--ink,#1f2937);background:#fff;outline:none}
+.f4grid input[type=text]:focus,.f4grid input:not([type]):focus,.f4grid select:focus,.f4grid textarea:focus{border-color:var(--brand,#0f6e56);box-shadow:0 0 0 2px var(--brand-soft,#e7f8f1)}
+.f4grid textarea{height:72px;min-height:72px;line-height:1.6;resize:vertical} /* v2 第3篇第12条：多行 ≥72px（2026-09-03 归一，原 60px） */
+.f4grid input[type=number],.f4grid input[type=date]{height:30px;padding:3px 9px;border:1px solid #e0e0dc;border-radius:7px;font-size:12.5px;box-sizing:border-box;flex:1;min-width:0;outline:none}
+.f4grid input[type=number]:focus,.f4grid input[type=date]:focus{border-color:var(--brand,#0f6e56);box-shadow:0 0 0 2px var(--brand-soft,#e7f8f1)}
+/* 列组合（单行 span） */
+.f4grid .f4s2{grid-column:span 2}
+.f4grid .f4s4{grid-column:span 4}
+/* 多行：占 2 列 2 行（72px）；同行成对 f4m 等高拉伸（老路 2026-08-30：多行文本两边对齐，底边整齐） */
+.f4grid .f4m{grid-column:span 2;grid-row:span 2;height:auto;align-self:stretch;min-height:72px}
+.f4grid .f4m label{align-self:flex-start;padding-top:20px}
+.f4grid .f4m textarea{height:calc(100% - 12px);min-height:72px;display:block}
+/* 富文本整行 */
+.f4grid .f4rich{grid-column:span 4;grid-row:span 2;height:auto;align-self:stretch;min-height:72px}
+.f4grid .f4rich label{align-self:flex-start;padding-top:20px}
+.f4grid .f4rich .rt-editor,.f4grid .f4rich [contenteditable]{min-height:72px;height:calc(100% - 12px);overflow:auto;padding:6px 10px;border:1px solid #e0e0dc;border-radius:7px;font-size:12.5px;background:#fff;flex:1;min-width:0;outline:none}
+.f4grid .f4rich textarea{height:calc(100% - 12px);min-height:72px;display:block}
+/* 单选框 / 复选框 */
+.f4grid input[type=radio],.f4grid input[type=checkbox]{width:16px;height:16px;flex:0 0 16px;margin:0;accent-color:var(--brand,#0f6e56);cursor:pointer}
+.f4grid .f4opts{display:flex;align-items:center;gap:14px;flex-wrap:wrap;flex:1;min-width:0;height:30px}
+.f4grid .f4opt{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--ink,#1f2937);cursor:pointer;white-space:nowrap}
+/* 辅助小图标 🎤📌➕🔖 20×26 */
+.f4grid .ast-btn{width:20px;height:26px;flex-shrink:0;padding:0;text-align:center;margin-left:2px;line-height:26px}
+/* 搜索下拉（SearchSelect .ss-*）统一样式 */
+.f4grid .ss-wrap,.se-dlg .ss-wrap{flex:1;min-width:0;position:relative}
+.f4grid .ss-input,.se-dlg .ss-input{height:30px;padding:3px 9px;border:1px solid #e0e0dc;border-radius:7px;font-size:12.5px;box-sizing:border-box;width:100%;outline:none}
+.f4grid .ss-input:focus,.se-dlg .ss-input:focus{border-color:var(--brand,#0f6e56);box-shadow:0 0 0 2px var(--brand-soft,#e7f8f1)}
+.f4grid .ss-list,.se-dlg .ss-list{position:absolute;top:32px;left:0;right:0;background:#fff;border:1px solid #e0e0dc;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);max-height:220px;overflow:auto;z-index:99}
+.f4grid .ss-list .ss-item,.se-dlg .ss-list .ss-item{padding:6px 10px;font-size:12.5px;cursor:pointer}
+.f4grid .ss-list .ss-item:hover,.se-dlg .ss-list .ss-item:hover{background:var(--brand-soft,#e7f8f1)}
+/* 校验/帮助提示 */
+.f4grid .f4i .hint{font-size:10px;color:var(--sub,#9ca3af);margin-top:2px}
+.f4grid .f4i .err{font-size:10.5px;color:var(--red,#dc2626)}
+/* 无四件套的裸控件占满列 */
+.f4grid .f4i > input:not(.se-inp),.f4grid .f4i > select{flex:1;min-width:0}
+
+/* ═══ 分节标题 / 整宽自定义块（2026-09-03 表单归一新增 · 消除「网格内 4 列 → 网格外裸块」断档）
+    用法：多段表单用 .f4grid 分段，段间用 .f4sec 标题；非网格结构（评分表/明细行/图表）用 .f4blk 整宽块包裹。
+    禁止：弹窗 .db-body 直接裸放字段 div（铁律三）；禁内嵌 style（红线①）═══ */
+.f4sec{font-weight:700;font-size:13px;color:var(--ink,#1f2937);margin:14px 0 6px;padding:0 10px;line-height:1.4}
+.f4sec:first-child{margin-top:2px}
+.f4blk{padding:0 10px;margin-bottom:2px}
+.f4grid + .f4grid{margin-top:8px}
+.f4blk + .f4grid{margin-top:10px}

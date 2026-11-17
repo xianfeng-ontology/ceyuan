@@ -1,0 +1,28 @@
+/* 🔒 引入平台设计令牌（2026-09-22 掘其用 · 平台级修复：本文件用到 7 个 tokens.css 变量但未引入 ⇒ 变量缺失致背景/颜色异常）。依据 tokens.css 头注的既有引用范式。 */
+@import url(tokens.css);
+:root{--brand:#534AB7;--line:var(--line-2);--sub:#888780;--bg:#f5f4f0}
+*{box-sizing:border-box;margin:0}
+body{font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:#222;font-size:13px}
+.top{display:flex;align-items:center;gap:14px;background:var(--white);padding:14px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.top h1{font-size:17px;font-weight:600}
+.top .sub{font-size:11.5px;color:var(--sub)}
+body.embedded .top{display:none}
+.btn{padding:7px 16px;border-radius:8px;border:none;cursor:pointer;font-size:12.5px;text-decoration:none;display:inline-block}
+.btn-p{background:var(--brand);color:var(--white)}.btn-g{background:#eef0ec;color:#444}
+.wrap{padding:16px 22px;max-width:1200px;margin:0 auto}
+.cards{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:14px}
+.card{background:var(--white);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card .n{font-size:22px;font-weight:700;color:var(--brand)}
+.card .t{font-size:11.5px;color:var(--sub);margin-top:3px}
+.panel{background:var(--white);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.bar{display:flex;gap:8px;margin-bottom:12px;align-items:center;flex-wrap:wrap}
+.bar input{flex:1;max-width:300px;padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:12.5px;outline:none}
+.bar select{padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:12.5px;outline:none}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{background:#F6F5F1;text-align:left;padding:8px 10px;font-weight:500;color:var(--gray-4)}
+td{padding:8px 10px;border-top:1px solid #F0EFEC}
+.tag{display:inline-block;padding:1px 9px;border-radius:8px;font-size:10.5px}
+.tag.ok{background:#E1F5EE;color:var(--brand)}.tag.stop{background:#FBEAEA;color:var(--red-2)}.tag.warn{background:#FAEEDA;color:var(--amber)}.tag.blue{background:#E6F1FB;color:var(--brand2)}.tag.pur{background:#EEEDFE;color:#534AB7}
+.op{color:var(--brand2);cursor:pointer;border:none;background:none;font-size:12px;margin-right:8px;text-decoration:none}
+.empty{text-align:center;padding:36px 0;color:var(--warm-gray)}
+.qty{font-weight:600}

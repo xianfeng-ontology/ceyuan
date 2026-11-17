@@ -1,0 +1,38 @@
+/* 🔒 引入平台设计令牌（2026-09-22 掘其用 · 平台级修复：本文件用到 4 个 tokens.css 变量但未引入 ⇒ 变量缺失致背景/颜色异常）。依据 tokens.css 头注的既有引用范式。 */
+@import url(tokens.css);
+body{margin:0;background:var(--p-bg,#F5F4F0);font-family:var(--font-sans,"PingFang SC","Microsoft YaHei",sans-serif);color:#2C2C2A}
+.wrap{max-width:1180px;margin:0 auto;padding:18px}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.top h1{font-size:17px;font-weight:500;margin:0}
+.top .sub{font-size:12px;color:#888;margin-top:2px}
+.dim-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.dim-tabs a{padding:6px 14px;border-radius:8px;font-size:13px;text-decoration:none;color:#444;background:var(--white);border:1px solid #E0E0DC}
+.dim-tabs a.on{background:#6B4FA0;color:var(--white);border-color:#6B4FA0}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+.card{background:var(--white);border:1px solid #E0E0DC;border-radius:12px;padding:14px}
+.card .n{font-size:22px;font-weight:500;color:#6B4FA0}
+.card .l{font-size:12px;color:#888}
+.panel{background:var(--white);border:1px solid #E0E0DC;border-radius:12px;padding:16px;margin-bottom:14px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;padding:7px 8px;border-bottom:1px solid #E0E0DC;color:#666;font-weight:500;background:#FAFAF8}
+td{padding:7px 8px;border-bottom:1px solid var(--cream)}
+tr:hover td{background:#F8FAFD}
+.badge{display:inline-block;padding:1px 8px;border-radius:8px;font-size:10.5px}
+.b-pending{background:#FFF4E0;color:#B26A00}
+.b-confirmed{background:#E1F5EE;color:var(--brand)}
+.b-rejected{background:var(--cream);color:#888}
+.btn{padding:6px 16px;border-radius:8px;border:0;cursor:pointer;font-size:12.5px}
+.btn-p{background:#6B4FA0;color:var(--white)}
+.btn-g{background:#E1F5EE;color:var(--brand)}
+.btn-r{background:#FCEBEB;color:var(--red-2)}
+.btn-gray{background:var(--cream);color:#444}
+.sel{padding:5px 8px;border:1px solid #D3D1C7;border-radius:6px;font-size:12.5px}
+.msg{font-size:12.5px;margin-top:10px;padding:8px 12px;border-radius:8px;display:none}
+.msg.show{display:block}
+.msg.ok{background:#E1F5EE;color:var(--brand)}
+.msg.err{background:#FCEBEB;color:var(--red-2)}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid #CDBEE8;border-top-color:#6B4FA0;border-radius:50%;animation:sp 0.8s linear infinite;vertical-align:-2px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.targetbar{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+.kv{color:#888;font-size:12px}
+.conf{font-weight:500}

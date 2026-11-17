@@ -1,0 +1,54 @@
+/* 🔒 引入平台设计令牌（2026-09-22 掘其用 · 平台级修复：本文件用到 4 个 tokens.css 变量但未引入 ⇒ 变量缺失致背景/颜色异常）。依据 tokens.css 头注的既有引用范式。 */
+@import url(tokens.css);
+/* 流程中心（flow-center.php）页面专属样式
+   🔒 B-3-1 · 补样式（BL-3）· 填无漏 · 2026-09-16 · 平台底座能力（B.10.8 已登记）
+
+   由来（运行期实测）：
+   ① 本页 13 个自有类（fc-wrap / rule-box / fc-list-item / fc-li-t / fc-li-s / fc-meta /
+      fc-chain / fc-node / fc-arrow / fc-btn / fc-go / fc-line / empty）在【全库 CSS 中
+      无任何定义】⇒ 列表与节点链以浏览器默认样式呈现（BL-3「零样式」属实；但 appf*/as-*
+      骨架类在 assets/app-frame.css 中【已有定义】，故「整页零样式」的说法过重 —— 已更正）。
+   ② JS 生成的内联样式引用了 `--red-2` 等令牌，而本页只加载 portal.css + app-frame.css，
+      这两个文件【未定义】这些令牌 ⇒ 停用标记颜色实际失效。
+
+   口径：
+   ① 只定义本页自有类，**不改 app-frame.css 公共骨架**（避免影响其它 APP）；
+   ② 本页缺失的令牌在 `.fc-wrap` 上**局部补齐**（不污染全局作用域）；
+   ③ 引用链按契约位追加（app-frame.css 之后）。
+
+   判据：运行期 `.fc-list-item` 有非默认样式（padding/border-bottom）、`.fc-node` 有药丸底色、
+        `.fc-list-item.on` 高亮；`--red-2` 计算值非空。
+   证伪：运行期 `getComputedStyle(.fc-list-item).paddingLeft` 仍为 `0px` ⇒ 本修法无效。 */
+
+.fc-wrap {
+  max-width: 1440px; margin: 0 auto; padding: 14px 16px 24px;
+  /* 本页局部令牌补齐（这些令牌在 controls.css/tokens.css 中定义，但本页未加载那两个文件） */
+  --cream: #FAF8F3; --line-2: #E9E6DF; --gray-4: #8A867C; --white: #fff;
+  --red-2: #C0392B; --p-card: #fff; --p-sub: #6B6862; --p-info: #2F6FB7;
+}
+
+/* ── 左清单 ── */
+.fc-list-item { padding: 9px 12px; border-bottom: 1px solid var(--line-2); cursor: pointer; transition: background .12s; }
+.fc-list-item:hover { background: var(--cream); }
+.fc-list-item.on { background: var(--cream); box-shadow: inset 3px 0 0 var(--brand); }
+.fc-li-t { font-size: 12.5px; font-weight: 600; color: var(--ink); line-height: 1.5; }
+.fc-li-s { font-size: 11px; color: var(--sub); margin-top: 2px; }
+
+/* ── 详情区 ── */
+.fc-meta { font-size: 11px; color: var(--sub); margin-bottom: 6px; }
+.fc-chain { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.fc-node { font-size: 11px; padding: 3px 10px; border-radius: 12px; background: var(--cream); border: 1px solid var(--line-2); color: var(--ink); }
+.fc-arrow { font-size: 11px; color: var(--gray-4); }
+
+/* ── 操作按钮 ── */
+.fc-btn { display: inline-block; font-size: 12px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line-2);
+  background: var(--p-card); color: var(--ink); cursor: pointer; text-decoration: none; }
+.fc-btn:hover { background: var(--cream); }
+.fc-go { background: var(--brand); border-color: var(--brand); color: var(--white); }
+.fc-go:hover { background: var(--brand2); border-color: var(--brand2); }
+.fc-line { background: transparent; }
+
+/* ── 空态 / 规则说明 ── */
+.empty { padding: 22px; text-align: center; color: var(--sub); font-size: 12.5px; }
+.rule-box { margin: 14px; padding: 14px 16px; border: 1px solid var(--line-2); border-radius: 10px;
+  background: var(--cream); font-size: 12.5px; line-height: 1.9; color: var(--ink); }

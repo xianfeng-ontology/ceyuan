@@ -1,0 +1,45 @@
+/* 🔒 引入平台设计令牌（2026-09-22 掘其用 · 平台级修复：本文件用到 6 个 tokens.css 变量但未引入 ⇒ 变量缺失致背景/颜色异常）。依据 tokens.css 头注的既有引用范式。 */
+@import url(tokens.css);
+:root{--brand:#0f6e56;--line:var(--line-2);--sub:#888780;--bg:#f5f4f0;--acc:var(--brand2)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:#222;font-size:13px}
+body.embedded .top{display:none}
+.top{display:flex;align-items:center;gap:14px;background:var(--white);padding:14px 22px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+.top h1{font-size:17px;font-weight:600}
+.top .sub{font-size:11.5px;color:var(--sub)}
+.btn{padding:7px 16px;border-radius:8px;border:none;cursor:pointer;font-size:12.5px;text-decoration:none;display:inline-block}
+.btn-p{background:var(--brand);color:var(--white)}.btn-g{background:#eef0ec;color:#444}.btn-b{background:var(--acc);color:var(--white)}.btn-w{background:#FAEEDA;color:var(--amber)}
+.wrap{padding:16px 22px;max-width:1280px;margin:0 auto}
+.cards{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:14px}
+.card{background:var(--white);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.card .n{font-size:22px;font-weight:700;color:var(--brand)}
+.card .t{font-size:11.5px;color:var(--sub);margin-top:3px}
+.panel{background:var(--white);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px}
+.sec-t{font-size:13px;font-weight:600;margin-bottom:10px}
+.bar{display:flex;gap:8px;margin-bottom:12px;align-items:center;flex-wrap:wrap}
+.bar input,.bar select{padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:12.5px;outline:none}
+.bar input{flex:1;min-width:120px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{background:#F4F3EF;text-align:left;padding:7px 9px;border-bottom:1px solid var(--line);font-weight:600;white-space:nowrap}
+td{padding:7px 9px;border-bottom:1px solid #F0EFEA;vertical-align:top}
+tr:hover td{background:#FAF9F5}
+.tag{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;background:#EFEDE7;color:#555;white-space:nowrap}
+.tag.ok{background:#E6F0EC;color:var(--brand)}.tag.warn{background:#FBF0DC;color:var(--amber)}.tag.stop{background:#F9E6E4;color:var(--red-2)}.tag.blue{background:#E3EEF7;color:var(--acc)}.tag.pur{background:#EFE8F5;color:#7A4FA3}.tag.gray{background:#F0EFEB;color:#8A8A85}
+.empty{padding:30px;text-align:center;color:var(--sub);font-size:13px}
+.op{color:var(--acc);text-decoration:none;margin-right:6px;cursor:pointer}
+.op.w{color:var(--amber);font-weight:600}.op.d{color:var(--red-2)}
+.steprow{display:flex;gap:3px;align-items:center;margin-top:5px;flex-wrap:wrap}
+.step{display:inline-flex;align-items:center;gap:3px;font-size:11px;padding:2px 8px;border-radius:10px;white-space:nowrap}
+.step .dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.step.done{background:#E6F0EC;color:var(--brand)}.step.done .dot{background:var(--brand)}
+.step.run{background:#FBF0DC;color:var(--amber)}.step.run .dot{background:#C98A2B}
+.step.todo{background:#F0EFEB;color:#8A8A85}.step.todo .dot{background:var(--warm-gray)}
+.step.stop{background:#F9E6E4;color:var(--red-2)}.step.stop .dot{background:var(--red-2)}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.qty{font-weight:600}
+#billLayer{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:center;justify-content:center;z-index:50}
+#billBox{background:var(--white);border-radius:14px;padding:20px 22px;width:380px;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+#billBox h3{font-size:15px;margin-bottom:12px}
+#billBox label{font-size:11.5px;color:var(--sub);display:block;margin:8px 0 4px}
+#billBox input{padding:7px 11px;border:1px solid var(--line);border-radius:8px;font-size:12.5px;width:100%;outline:none}
+.bill-actions{display:flex;gap:8px;margin-top:14px;justify-content:flex-end}

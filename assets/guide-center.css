@@ -1,0 +1,52 @@
+/* 🔒 引入平台设计令牌（2026-09-22 掘其用 · 平台级修复：本文件用到 2 个 tokens.css 变量但未引入 ⇒ 变量缺失致背景/颜色异常）。依据 tokens.css 头注的既有引用范式。 */
+@import url(tokens.css);
+:root{--bg:#f4f6f9;--card:var(--white);--line:#e5e9f0;--txt:#1f2d3d;--sub:#5c6b7f;--brand:var(--brand2);--ok:#1a9e5c;--warn:#BA7517;--err:#d64541}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Microsoft YaHei',sans-serif;background:var(--bg);color:var(--txt);padding:18px;min-height:100vh}
+body.embedded{padding:10px}
+.wrap{max-width:1100px;margin:0 auto}
+.head{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.head h1{font-size:20px;font-weight:700}
+.head .tag{font-size:11px;color:var(--sub);background:#eef2f7;padding:4px 10px;border-radius:20px}
+/* 输入区 */
+.askbar{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px;box-shadow:0 1px 4px rgba(0,0,0,.04)}
+.askbar .row1{display:flex;gap:8px}
+.askbar input{flex:1;padding:11px 14px;border:1px solid var(--line);border-radius:10px;font-size:14px;outline:none}
+.askbar input:focus{border-color:var(--brand)}
+.askbar button{padding:11px 20px;border:none;border-radius:10px;background:var(--brand);color:var(--white);font-size:14px;cursor:pointer;font-weight:600}
+.askbar button:hover{opacity:.9}
+.askbar .hint{font-size:11.5px;color:var(--sub);margin-top:8px}
+/* 场景卡片 */
+.scenes{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px;margin-bottom:16px}
+.scene-card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 8px;text-align:center;cursor:pointer;transition:all .15s}
+.scene-card:hover{border-color:var(--brand);transform:translateY(-1px);box-shadow:0 2px 8px rgba(24,95,165,.12)}
+.scene-card .ic{font-size:22px}
+.scene-card .nm{font-size:11.5px;margin-top:4px;font-weight:600}
+/* 结果区 */
+.result{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:none}
+.result.show{display:block}
+.r-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.r-head .big-ic{font-size:28px}
+.r-head .r-title{font-size:17px;font-weight:700}
+.r-head .r-sub{font-size:11.5px;color:var(--sub)}
+/* 状态灯条 */
+.states{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px}
+.st{background:#f4f8fd;border:1px solid var(--line);border-radius:8px;padding:6px 12px;font-size:11.5px}
+.st b{color:var(--brand)}
+/* 步骤 */
+.steps{display:grid;gap:10px}
+.step{display:flex;align-items:center;gap:12px;background:#fafbfd;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.step .no{width:26px;height:26px;border-radius:50%;background:var(--brand);color:var(--white);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex-shrink:0}
+.step .info{flex:1}
+.step .info .nm{font-size:13.5px;font-weight:600}
+.step .info .tip{font-size:11.5px;color:var(--sub);margin-top:2px}
+.step a{text-decoration:none;background:var(--ok);color:var(--white);padding:7px 14px;border-radius:8px;font-size:12px;font-weight:600;flex-shrink:0}
+.step a:hover{opacity:.9}
+/* 建议 */
+.advice{margin-top:14px;background:#fff8ec;border:1px solid #f0dfb8;border-radius:10px;padding:10px 12px;font-size:12px;color:#7a5b1a}
+.advice b{color:#BA7517}
+.advice li{margin:4px 0 4px 16px}
+/* 未识别 */
+.notfound{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:none;font-size:13px}
+.notfound.show{display:block}
+.empty{text-align:center;color:var(--sub);font-size:13px;padding:30px 0;background:var(--card);border:1px dashed var(--line);border-radius:14px;margin-bottom:14px}
