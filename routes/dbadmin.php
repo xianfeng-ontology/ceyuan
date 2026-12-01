@@ -104,6 +104,21 @@ if ($method === 'GET' && $path === '/dbadmin') {
     if (!$me) { redirect('/login'); }
     if (($me['role'] ?? '') !== 'admin') { http_response_code(403); exit('仅系统管理员可使用查询分析器'); }
     $cfg = DbAdmin::cfg();
+    /* 📦 T3（2026-12-01 掘其用）：ODS 落地体征 —— `ods_landing` 的**页面侧首个运行期消费者**
+       端点版：routes/ods.php · GET /api/ods/summary（同一口径：行数/源表数/最近落地时间）。
+       只读 + prepared + 失败不外抛：查询异常 ⇒ 徽标显示「—」并把原因放进 title，
+       **不影响查询分析器主功能**。证伪：ods_landing 不存在/查询报错时本页仍 200 且 SQL 控制台可用。 */
+    $odsBadge = ['rows' => null, 'tables' => null, 'last_at' => '', 'err' => ''];
+    try {
+        $ost = Database::pdo()->prepare('SELECT COUNT(*) AS rows, COUNT(DISTINCT src_table) AS tables, MAX(collect_at) AS last_at FROM ods_landing');
+        $ost->execute();
+        $o = $ost->fetch(PDO::FETCH_ASSOC) ?: [];
+        $odsBadge['rows'] = (int) ($o['rows'] ?? 0);
+        $odsBadge['tables'] = (int) ($o['tables'] ?? 0);
+        $odsBadge['last_at'] = (string) ($o['last_at'] ?? '');
+    } catch (Throwable $e) {
+        $odsBadge['err'] = $e->getMessage();
+    }
     ?>
 <!DOCTYPE html><html lang="zh-CN"><head>
 <script src="/assets/toast.js"></script><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -167,6 +182,7 @@ th{background:#f6f5f1;position:sticky;top:0}
   <span class="badge info" id="drv"><?= e((string) $cfg['driver']) ?></span>
   <span class="badge" id="gateBadge">🔒 未验证</span>
   <span class="hint" id="dbname"><?= e(basename((string) $cfg['db_path'])) ?></span>
+  <span class="badge info" id="odsBadge" style="cursor:help" title="<?= $odsBadge['err'] !== '' ? e('ODS 摘要不可用：' . $odsBadge['err']) : e('ods_landing 落地体征（只读）：总行数 · 源表数 · 最近落地时间；明细 GET /api/ods/summary') ?>">📦 ODS <?= $odsBadge['rows'] === null ? '—' : e(number_format($odsBadge['rows'])) ?> 行 · <?= $odsBadge['tables'] === null ? '—' : (int) $odsBadge['tables'] ?> 表 · 落地 <?= e($odsBadge['last_at'] !== '' ? $odsBadge['last_at'] : '—') ?></span>
   <span class="spacer"></span>
   <span class="hint">⚠️ 超级权限 · 所有操作全量留痕</span>
   <button id="btnLock" onclick="lockIt()">🔒 立即锁定</button>
