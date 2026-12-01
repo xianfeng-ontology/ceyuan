@@ -27,7 +27,7 @@ class FormScriptAiService
     private static function gwBase(): string
     {
         $cfg = is_file(__DIR__ . '/../config/engines.php') ? (require __DIR__ . '/../config/engines.php') : [];
-        return (string) (($cfg['gateway_base'] ?? '') ?: 'http://127.0.0.1:8080/api/ai-gateway/v1');
+        return (string) (($cfg['gateway_base'] ?? '') ?: 'http://127.0.0.1/api/ai-gateway/v1');
     }
 
     /* ⚠️🔴 **鉴权口径（我踩过 · 值得记）**：

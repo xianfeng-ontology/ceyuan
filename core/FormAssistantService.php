@@ -19,7 +19,7 @@ class FormAssistantService
     private static function gatewayAsk(string $engineKey, array $messages, int $maxTokens = 2000): array
     {
         $gwCfg = is_file(__DIR__ . '/../config/engines.php') ? (require __DIR__ . '/../config/engines.php') : [];
-        $base = (string) ($gwCfg['gateway_base'] ?? 'http://127.0.0.1:8080/api/ai-gateway/v1');
+        $base = (string) ($gwCfg['gateway_base'] ?? 'http://127.0.0.1/api/ai-gateway/v1');
         $ch = curl_init($base . '/chat/completions');
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 60,

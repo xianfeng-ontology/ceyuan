@@ -87,7 +87,8 @@ class VoiceCmd
     /** AI 网关调用封装（X-AI-Key 服务端持有，复用 8080 模型池智能路由） */
     private static function gatewayAsk(string $engineKey, array $messages, int $maxTokens = 1000): array
     {
-        $base = 'http://127.0.0.1:8080/api/ai-gateway/v1';
+        $gwCfg = is_file(__DIR__ . '/../config/engines.php') ? (require __DIR__ . '/../config/engines.php') : [];
+        $base = (string) ($gwCfg['gateway_base'] ?? 'http://127.0.0.1/api/ai-gateway/v1');
         $ch = curl_init($base . '/chat/completions');
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 90,
