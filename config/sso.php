@@ -6,10 +6,12 @@
  *   · 引擎基址、共享密钥、票据有效期、端点就绪开关全部来自系统外
  *     D:/wnmp/config/cross-sso.ini（可用 XF_CROSS_SSO_CONFIG 覆盖）；
  *   · 智味 / 策元分属两台服务器，base_url 指向对端的 https 地址；
+ *   · 2026-12-01 开发环境：dev ini 走 10.2.16.0/24 的 HTTP 8080，
+ *     五引擎互访基址统一由 CrossSso::publicBase() 读取，无硬编码；
  *   · 配置缺失时回落到单机时代的地址与默认值，行为不变。
  *
  * 五引擎架构：鲜锋(xianfeng) / 智味(zhiwei) / 策元(ceyuan) /
- *             铸实(zhushi) / 灵萃(lingcui)。后三者当前未部署，仅占位。
+ *             铸实(zhushi) / 灵萃(lingcui)。灵萃暂未分配地址，保留占位。
  */
 
 require_once __DIR__ . '/../core/CrossSso.php';
@@ -20,12 +22,13 @@ $env = static function (string $k, string $d = ''): string {
 };
 
 $baseOf = static function (string $key, string $fallback): string {
-    if ($key === 'zhiwei' || $key === 'ceyuan') {
-        /* 引擎注册表 / 票据 URL 是浏览器可见地址，必须取对外发布网段；
-           服务端 API 调用另走 CrossSso::internalBase()。 */
-        $b = CrossSso::publicBase($key);
-        if ($b !== '') return $b;
-    }
+    /* 引擎注册表 / 票据 URL 取浏览器可见通道：
+       · 生产 cross-sso.ini [public] → https://10.2.64.x；
+       · 开发 cross-sso-dev.ini [local] → http://10.2.16.x:8080。
+       服务端 API 调用另走 CrossSso::internalBase()。五引擎统一走此分支，
+       未配置的引擎（如灵萃）回退到 $fallback，不硬填地址。 */
+    $b = CrossSso::publicBase($key);
+    if ($b !== '') return $b;
     return $fallback;
 };
 

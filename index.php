@@ -84,7 +84,10 @@ $entryHost = (string) parse_url('http://' . ($_SERVER['HTTP_HOST'] ?? '127.0.0.1
 $entryHost = $entryHost !== '' ? $entryHost : '127.0.0.1';
 /* ===== 三平台环境配置（服务器配置文件 platforms.ini，默认 http；勿在前端改） ===== */
 $PLATFORMS = [];
-$platformsIni = 'D:/wnmp/config/platforms.ini';
+/* 2026-12-01 dev 隔离：XF_PLATFORMS_CONFIG 由 nginx 按 server 注入，
+   未注入时沿用生产 platforms.ini，行为不变。 */
+$_pfEnv = getenv('XF_PLATFORMS_CONFIG');
+$platformsIni = ($_pfEnv !== false && $_pfEnv !== '') ? $_pfEnv : 'D:/wnmp/config/platforms.ini';
 if (is_file($platformsIni) && ($pcfg = parse_ini_file($platformsIni, true))) {
     $proto = strtolower((string) ($pcfg['global']['protocol'] ?? 'http')) === 'https' ? 'https' : 'http';
     foreach (['xianfeng', 'zhiwei', 'ceyuan', 'zhushi', 'lingcui'] as $pk) {
