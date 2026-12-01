@@ -35,3 +35,4 @@ __pycache__/
 *.corrupt-*
 /_t3p_*
 *_dev-*
+assets/ag-grid-zh-cn.js
