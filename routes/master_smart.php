@@ -13,11 +13,12 @@ if (str_starts_with($path, '/api/master/')) {
 
     /* 网关调用封装：转发到 AI 网关（走模型池智能路由） */
     $gatewayAsk = function (array $messages, int $maxTokens = 2048) {
-        $base = 'http://127.0.0.1:8080/api/ai-gateway/v1';
+        $gwCfg = require __DIR__ . '/../config/engines.php';
+        $base = (string) ($gwCfg['gateway_base'] ?? 'http://127.0.0.1:8080/api/ai-gateway/v1');
         $ch = curl_init($base . '/chat/completions');
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 90,
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-AI-Key: '],
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-AI-Key: ' . (string) ($gwCfg['secret'] ?? '')],
             CURLOPT_POSTFIELDS => json_encode(['messages' => $messages, 'max_tokens' => $maxTokens], JSON_UNESCAPED_UNICODE),
         ]);
         $resp = curl_exec($ch); $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);

@@ -99,6 +99,25 @@ class Database
         self::$migrated = true;
         $pdo = self::$pdo;
 
+        /* 📝 能力问题/验收题清单（第二篇本体文章 · 差异① · 2026-11-24）
+           文章主张"先列业务真会问的问题，既是需求也是验收题"。
+           与 ai_gold_set（0/1 拦截标注）、meta_capability（APP 元能力）职责不同，故独立建表。
+           注：本表随 SQLite migrate 幂等创建；若切 PG，须在 PG 迁移脚本补同结构 DDL。 */
+        $pdo->exec('CREATE TABLE IF NOT EXISTS onto_competency (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            code         VARCHAR(60) NOT NULL UNIQUE,
+            question     TEXT NOT NULL,
+            domain       VARCHAR(40) DEFAULT \'\',
+            expect       TEXT DEFAULT \'\',
+            owner        VARCHAR(40) DEFAULT \'\',
+            status       VARCHAR(20) DEFAULT \'draft\',
+            pass_rate    REAL DEFAULT 0.0,
+            runs         INTEGER DEFAULT 0,
+            last_checked DATETIME,
+            created_at   DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at   DATETIME DEFAULT CURRENT_TIMESTAMP
+        )');
+
         // 签名 nonce（EngineAuth 引擎→portal 反向调用校验）
         $pdo->exec('CREATE TABLE IF NOT EXISTS sig_nonces (
             nonce   VARCHAR(64) PRIMARY KEY,
