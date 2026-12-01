@@ -212,8 +212,11 @@ if ($path === '/api/flows/run' && $method === 'POST') {
         $comment = trim((string) ($d['comment'] ?? ''));
         $seal = trim((string) ($d['seal'] ?? ''));
         $source = trim((string) ($d['source'] ?? 'system'));
+        /* 🚦 T4（2026-12-01）· AI 必经位：人工代签理由透传给引擎（仅 approve + 标准审批链消费）
+           —— 空/过短/非 admin ⇒ AiGateService 一律拒，不在此处提前放行 */
+        $overrideReason = trim((string) ($d['override_reason'] ?? ''));
         // 引擎处理（边驱动 + 权限 + 日志）
-        $r = FlowEngine::run($iid, $action, $me, $comment, $seal, $source);
+        $r = FlowEngine::run($iid, $action, $me, $comment, $seal, $source, ['override_reason' => $overrideReason]);
         json_out($r);
     }
     json_out(['ok' => false, 'error' => '未知操作']);
@@ -584,4 +587,225 @@ if (strpos($path, '/api/flows/auto-approve/') === 0) {
         }
     }
     json_out(['ok' => false, 'error' => '未知自动审批配置端点']);
+}
+
+/* ==================== 🚦 T9 · AI 预审稳定性（只读 · admin） ====================
+   归属：烛照微（决策智能席）· 2026-12-01 · task-17「T9 稳定性观测」。
+   目的：回答「同一单据多次预审，AI 结论到底稳不稳」——这是把开关
+        sys_config.ai_gate_standard_approval 从 0 翻到 1 的前置判据（门槛：同单一致率 ≥90%）。
+   契约：
+     · **只读** —— 全部 SELECT：不建表、不写行、不 checkpoint（GET 无副作用铁律）。
+     · 鉴权复用既有 isAdmin()（不新造判定）；未登录 NOAUTH / 非管理员 DENY。
+     · 100% prepared statement：无任何变量拼接进 SQL（排序键用两段常量 SQL 二选一）。
+     · 口径（关键取舍，避免"看起来稳"的假象）：
+       - 分析单元 = flow_instance_id；**排除 verdict='skipped'**：
+         T8 采样未命中 = 根本没让 AI 判，不是一种 AI 结论；把 skipped 计入一致率会系统性虚高。
+         skipped 单独报 skipped_rate（分母=窗口内全部预审尝试）。
+       - 众数占比 = 组内出现最多的 verdict 次数 / 组内**真判**次数；
+         agreement_rate = 合格实例 Σ(众数次数) / Σ(真判次数) —— 即"逐实例众数占比再加权"（按次数加权）。
+       - min_runs（默认 2）针对**真判次数**：1 次真判 + N 次 skipped 的实例不算"重复预审"。
+       - days 窗口按 created_at；gate_seq 序 = 写入时快照（迁移未跑时回退 id 序）。
+     · 参数：?days=7&min_runs=2（days 收敛 1~90；min_runs 收敛 2~50）
+     · ⚠️ 口径局限（本端点如实暴露、不掩盖）：同一 flow_instance_id 的多次预审可能来自
+       **不同审批节点**（流程每推进一个节点就预审一次）——样例里带 node_ids 供区分；
+       严格"同节点重跑"的一致率需要按 (instance_id, node_id) 分组（下一轮增强，非本期口径）。
+     · 返回：ok / engine / window / basis / totals / instances / agreement_rate /
+             unknown_rate / block_rate / pass_rate / warn_rate / skipped_rate /
+             avg_latency_ms / by_verdict / by_model / sample_instances / note
+   ---------------------------------------------------------------------------- */
+if ($path === '/api/ai/gate/stability' && $method === 'GET') {
+    $me = currentUser();
+    if (!$me) { json_out(['ok' => false, 'error' => ['code' => 'NOAUTH']]); }
+    if (!isAdmin($me)) { json_out(['ok' => false, 'error' => ['code' => 'DENY']]); }
+
+    $days = (int) ($_GET['days'] ?? 7);
+    if ($days < 1) { $days = 1; }
+    if ($days > 90) { $days = 90; }
+    $minRuns = (int) ($_GET['min_runs'] ?? 2);
+    if ($minRuns < 2) { $minRuns = 2; }
+    if ($minRuns > 50) { $minRuns = 50; }
+    $since = date('Y-m-d H:i:s', time() - $days * 86400);
+    $engine = basename(dirname(__DIR__));
+
+    $pdo = Database::pdo();
+    $hasTable = false;
+    try {
+        $chk = $pdo->prepare("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='ai_gate_log'");
+        $chk->execute();
+        $hasTable = (int) $chk->fetchColumn() > 0;
+        $chk->closeCursor();
+    } catch (Throwable $e) {
+        $hasTable = false;
+    }
+
+    $empty = [
+        'ok' => true, 'engine' => $engine, 'days' => $days, 'since' => $since, 'min_runs' => $minRuns,
+        'basis' => 'per_instance_mode_share_excl_skipped',
+        'totals' => ['runs_all' => 0, 'runs_judged' => 0, 'runs_skipped' => 0, 'instances_seen' => 0, 'instances_judged_ge_min' => 0],
+        'instances' => 0, 'agreement_rate' => null,
+        'unknown_rate' => null, 'block_rate' => null, 'pass_rate' => null, 'warn_rate' => null, 'skipped_rate' => null,
+        'avg_latency_ms' => null, 'by_verdict' => [], 'by_model' => [], 'sample_instances' => [],
+        'sample_limit' => 20, 'sample_instances_returned' => 0, 'sample_instances_total' => 0,
+        'note' => 'ai_gate_log 暂无记录：开关=0 + 采样 10%，需真实审批按同单多次预审判定；本端点口径已就绪',
+    ];
+    if (!$hasTable) {
+        $empty['note'] = 'ai_gate_log 表不存在（未跑 T4 建表脚本），无法计算一致率';
+        json_out($empty);
+    }
+
+    /* gate_seq 列存在性：迁移未跑时回退「id 序」（note 注明，避免误读序号语义） */
+    $hasSeq = false;
+    try {
+        $chk = $pdo->prepare("SELECT COUNT(*) FROM pragma_table_info('ai_gate_log') WHERE name='gate_seq'");
+        $chk->execute();
+        $hasSeq = (int) $chk->fetchColumn() > 0;
+        $chk->closeCursor();
+    } catch (Throwable $e) {
+        $hasSeq = false;
+    }
+
+    /* 单条 SELECT 取窗口内全部预审尝试（两段常量 SQL 二选一，不做字符串拼接） */
+    $sqlSeq = 'SELECT id, flow_instance_id, node_id, verdict, latency_ms, model, created_at, gate_seq FROM ai_gate_log WHERE created_at >= ? ORDER BY flow_instance_id, gate_seq, id';
+    $sqlId  = 'SELECT id, flow_instance_id, node_id, verdict, latency_ms, model, created_at, id AS gate_seq FROM ai_gate_log WHERE created_at >= ? ORDER BY flow_instance_id, id';
+    $st = $pdo->prepare($hasSeq ? $sqlSeq : $sqlId);
+    $st->execute([$since]);
+    $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+    $st->closeCursor();
+
+    $VALID = ['pass', 'warn', 'block', 'unknown', 'skipped'];
+    $byVerdict = array_fill_keys($VALID, 0);
+    $groups = [];
+    $byModel = [];
+    $runsJudged = 0;
+    $runsSkipped = 0;
+
+    foreach ($rows as $r) {
+        $v = strtolower(trim((string) ($r['verdict'] ?? '')));
+        if (!in_array($v, $VALID, true)) { $v = 'unknown'; }   /* 脏值归 unknown，不静默丢弃 */
+        $byVerdict[$v]++;
+        $iid = (int) ($r['flow_instance_id'] ?? 0);
+        $lat = (int) ($r['latency_ms'] ?? 0);
+        $at = (string) ($r['created_at'] ?? '');
+
+        if (!isset($groups[$iid])) {
+            $groups[$iid] = [
+                'instance_id' => $iid, 'counts' => [], 'judged' => 0, 'seq' => [], 'gate_seq' => [],
+                'lat_sum' => 0, 'lat_n' => 0, 'first_at' => $at, 'last_at' => $at,
+            ];
+        }
+        $groups[$iid]['seq'][] = $v;
+        $groups[$iid]['gate_seq'][] = (int) ($r['gate_seq'] ?? 0);
+        $nodes = (array) ($groups[$iid]['node_ids'] ?? []);
+        $nid = (int) ($r['node_id'] ?? 0);
+        if (!in_array($nid, $nodes, true)) { $nodes[] = $nid; }
+        $groups[$iid]['node_ids'] = $nodes;
+        if ($at !== '' && ($groups[$iid]['first_at'] === '' || $at < $groups[$iid]['first_at'])) { $groups[$iid]['first_at'] = $at; }
+        if ($at !== '' && $at > $groups[$iid]['last_at']) { $groups[$iid]['last_at'] = $at; }
+
+        if ($v === 'skipped') {
+            $runsSkipped++;
+            continue;   /* skipped 不进一致率分母（没调模型，不是 AI 结论） */
+        }
+        $runsJudged++;
+        $groups[$iid]['judged']++;
+        $groups[$iid]['counts'][$v] = ($groups[$iid]['counts'][$v] ?? 0) + 1;
+        if ($lat > 0) {
+            $groups[$iid]['lat_sum'] += $lat;
+            $groups[$iid]['lat_n']++;
+        }
+        $mk = (string) ($r['model'] ?? '');
+        if ($mk === '') { $mk = '(unknown)'; }
+        if (!isset($byModel[$mk])) {
+            $byModel[$mk] = ['model' => $mk, 'runs' => 0, 'pass' => 0, 'warn' => 0, 'block' => 0, 'unknown' => 0];
+        }
+        $byModel[$mk]['runs']++;
+        $byModel[$mk][$v] = ($byModel[$mk][$v] ?? 0) + 1;
+    }
+
+    /* 合格实例（真判次数 ≥ min_runs）：逐实例众数占比，再按次数加权汇总 */
+    $qual = 0;
+    $qJudged = 0;
+    $qMode = 0;
+    $qCounts = ['pass' => 0, 'warn' => 0, 'block' => 0, 'unknown' => 0];
+    $qLatSum = 0;
+    $qLatN = 0;
+    $samples = [];
+    foreach ($groups as $g) {
+        if ((int) $g['judged'] < $minRuns) { continue; }
+        $qual++;
+        $qJudged += (int) $g['judged'];
+        $mode = '';
+        $modeCnt = 0;
+        /* $g['counts'] 按首次出现顺序 ⇒ 同票时取"先出现"的 verdict（确定性，不随机） */
+        foreach ($g['counts'] as $v => $c) {
+            if ((int) $c > $modeCnt) { $modeCnt = (int) $c; $mode = (string) $v; }
+            if (isset($qCounts[$v])) { $qCounts[$v] += (int) $c; }
+        }
+        $qMode += $modeCnt;
+        if ((int) $g['lat_n'] > 0) { $qLatSum += (int) $g['lat_sum']; $qLatN += (int) $g['lat_n']; }
+        $samples[] = [
+            'instance_id' => (int) $g['instance_id'],
+            'gate_seq' => $g['gate_seq'],
+            'seq' => $g['seq'],
+            /* 注意：同一实例的多次预审可能来自**不同节点**（流程推进每节点都会预审一次），
+               node_ids 用于区分"同节点重跑"与"跨节点各判一次"，避免把跨节点各一次误读为不稳定 */
+            'node_ids' => array_values((array) ($g['node_ids'] ?? [])),
+            'judged_runs' => (int) $g['judged'],
+            'mode' => $mode,
+            'mode_count' => $modeCnt,
+            'mode_share' => (int) $g['judged'] > 0 ? round($modeCnt / (int) $g['judged'], 4) : null,
+            'verdict_counts' => $g['counts'],
+            'avg_latency_ms' => (int) $g['lat_n'] > 0 ? (int) round((int) $g['lat_sum'] / (int) $g['lat_n']) : null,
+            'first_at' => $g['first_at'],
+            'last_at' => $g['last_at'],
+        ];
+    }
+    /* 明细排序：真判次数多的在前，其次实例号升序（最多 20 条） */
+    usort($samples, function ($a, $b) {
+        if ($a['judged_runs'] !== $b['judged_runs']) { return $b['judged_runs'] <=> $a['judged_runs']; }
+        return $a['instance_id'] <=> $b['instance_id'];
+    });
+    $sampleTotal = count($samples);
+    $samples = array_slice($samples, 0, 20);
+
+    /* by_model 按真判次数降序 */
+    $byModel = array_values($byModel);
+    usort($byModel, function ($a, $b) { return $b['runs'] <=> $a['runs']; });
+
+    $runsAll = count($rows);
+    $note = $hasSeq ? '' : 'ai_gate_log 缺 gate_seq 列（未跑 T9 迁移），本次序号回退按 id 序，可能与真实重跑次序不符';
+    if ($qual === 0) {
+        $note = ($note !== '' ? $note . '；' : '') . '窗口内没有「同一单据真判 ≥' . $minRuns . ' 次」的实例，一致率不可算（不编数）';
+    }
+
+    json_out([
+        'ok' => true,
+        'engine' => $engine,
+        'days' => $days,
+        'since' => $since,
+        'min_runs' => $minRuns,
+        'basis' => 'per_instance_mode_share_excl_skipped',
+        'totals' => [
+            'runs_all' => $runsAll,
+            'runs_judged' => $runsJudged,
+            'runs_skipped' => $runsSkipped,
+            'instances_seen' => count($groups),
+            'instances_judged_ge_min' => $qual,
+        ],
+        'instances' => $qual,
+        'agreement_rate' => $qJudged > 0 ? round($qMode / $qJudged, 4) : null,
+        'unknown_rate' => $qJudged > 0 ? round(($qCounts['unknown'] ?? 0) / $qJudged, 4) : null,
+        'block_rate' => $qJudged > 0 ? round(($qCounts['block'] ?? 0) / $qJudged, 4) : null,
+        'pass_rate' => $qJudged > 0 ? round(($qCounts['pass'] ?? 0) / $qJudged, 4) : null,
+        'warn_rate' => $qJudged > 0 ? round(($qCounts['warn'] ?? 0) / $qJudged, 4) : null,
+        'skipped_rate' => $runsAll > 0 ? round($runsSkipped / $runsAll, 4) : null,
+        'avg_latency_ms' => $qLatN > 0 ? (int) round($qLatSum / $qLatN) : null,
+        'by_verdict' => $byVerdict,
+        'by_model' => $byModel,
+        'sample_instances' => $samples,
+        'sample_limit' => 20,
+        'sample_instances_returned' => count($samples),
+        'sample_instances_total' => $sampleTotal,
+        'note' => $note,
+    ]);
 }
