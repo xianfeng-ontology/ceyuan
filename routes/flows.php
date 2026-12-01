@@ -548,3 +548,40 @@ if ($path === '/api/flows/clone' && $method === 'POST') {
     } catch (Throwable $eL) { }
     json_out(['ok' => true, 'flow_id' => $newId, 'id' => $newId, 'name' => $newName, 'design_url' => '/flow-designer.php?fid=' . $newId]);
 }
+
+/* ═══ 2026-12-01 AI 决策自动审批闸门配置（默认全关 · admin/developer 才可改） ═══
+   设计：总闸 + 节点白名单 + 样本/一致率门槛 + 改判熔断，判定逻辑全在 FlowAutoApproveService。
+   读端点仅登录可见；写端点沿用 DesignAccess（admin/developer），不新造权限码。 */
+if (strpos($path, '/api/flows/auto-approve/') === 0) {
+    require_once __DIR__ . '/../core/FlowAutoApproveService.php';
+    $meAA = currentUser();
+    if (!$meAA) { json_out(['ok' => false, 'error' => ['code' => 'NOAUTH']]); }
+    $aaIn = $method === 'POST' ? (json_decode((string) file_get_contents('php://input'), true) ?: []) : $_GET;
+    if ($method === 'GET' && $path === '/api/flows/auto-approve/overview') {
+        json_out(FlowAutoApproveService::overview());
+    }
+    if ($method === 'GET' && $path === '/api/flows/auto-approve/decisions') {
+        json_out(FlowAutoApproveService::decisions((int) ($aaIn['node_id'] ?? 0), (int) ($aaIn['limit'] ?? 50)));
+    }
+    if ($method === 'GET' && $path === '/api/flows/auto-approve/preview') {
+        $nid = (int) ($aaIn['node_id'] ?? 0);
+        $lvl = (string) ($aaIn['level'] ?? 'green');
+        json_out(FlowAutoApproveService::isAutoAllowed($nid, $lvl));
+    }
+    if ($method === 'POST') {
+        if (!DesignAccess::can($meAA)) { json_out(['ok' => false, 'error' => ['code' => 'DENY', 'message' => '仅管理员/-developer 可配置自动审批']]); }
+        $actor = (string) ($meAA['username'] ?? 'unknown');
+        if ($path === '/api/flows/auto-approve/global') {
+            $on = !empty($aaIn['enabled']);
+            json_out(['ok' => FlowAutoApproveService::setGlobal($on, $actor), 'config' => FlowAutoApproveService::config()]);
+        }
+        if ($path === '/api/flows/auto-approve/node') {
+            $nid = (int) ($aaIn['node_id'] ?? 0);
+            if ($nid <= 0) { json_out(['ok' => false, 'error' => 'node_id 必填']); }
+            $on = !empty($aaIn['enabled']);
+            json_out(['ok' => FlowAutoApproveService::setNode($nid, $on, $actor),
+                'node_id' => $nid, 'enabled' => $on, 'preview' => FlowAutoApproveService::stats($nid)]);
+        }
+    }
+    json_out(['ok' => false, 'error' => '未知自动审批配置端点']);
+}

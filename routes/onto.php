@@ -40,6 +40,33 @@ if (str_starts_with($path, '/api/onto') || str_starts_with($path, '/api/master')
 
     if ($path === '/api/onto/validate' && $method === 'GET') { json_out(OntoService::validate()); }
     if ($path === '/api/onto/actions' && $method === 'GET') { json_out(['ok' => true, 'actions' => OntoService::actions((string) ($_GET['entity'] ?? ''))]); }
+
+    /* 📝 能力问题/验收题（第二篇本体文章 · 差异① · 2026-11-24） */
+    if (str_starts_with($path, '/api/onto/competency')) {
+        require_once __DIR__ . '/../core/CompetencyService.php';
+        if ($path === '/api/onto/competency/list' && $method === 'GET') {
+            json_out(CompetencyService::list((int) ($_GET['limit'] ?? 100)));
+        }
+        if ($path === '/api/onto/competency/triage' && $method === 'GET') {
+            json_out(CompetencyService::triageGuide());
+        }
+        if ($path === '/api/onto/competency/save' && $method === 'POST') {
+            json_out(CompetencyService::save($d, $meName));
+        }
+        if ($path === '/api/onto/competency/check' && $method === 'POST') {
+            json_out(CompetencyService::check(
+                (int) ($d['id'] ?? 0),
+                !empty($d['pass']),
+                trim((string) ($d['fail_reason'] ?? '')),
+                $meName
+            ));
+        }
+        if ($path === '/api/onto/competency/delete' && $method === 'POST') {
+            json_out(CompetencyService::delete((int) ($d['id'] ?? 0), $meName));
+        }
+        json_out(['ok' => false, 'error' => '未知能力题操作']);
+    }
+
     /* 🏢 部门门面专用（鲜锋只读）：五件套检查 + 编排台账 */
     if ($path === '/api/onto/dept-agents' && $method === 'GET') {
         require_once __DIR__ . '/../core/AgentOnboardService.php';
@@ -151,6 +178,60 @@ if (str_starts_with($path, '/api/onto') || str_starts_with($path, '/api/master')
     if ($path === '/api/mcp' && $method === 'POST') {
         require_once __DIR__ . '/../core/TermCatalogService.php';
         json_out(TermCatalogService::mcp($d, $meName));
+    }
+    /* 🧩 P0-② 证据链（2026-11-30）：文档→实体抽取 → 人工裁决 → 入图
+       默认 local 词典识别，不外发；llm 通道受 CEYUAN_LLM_OUTBOUND 闸门保护。 */
+    if (str_starts_with($path, '/api/evidence/')) {
+        require_once __DIR__ . '/../core/EvidenceGraphService.php';
+        if ($path === '/api/evidence/stats' && $method === 'GET') { json_out(EvidenceGraphService::stats()); }
+        if ($path === '/api/evidence/pending' && $method === 'GET') { json_out(['ok' => true, 'rows' => EvidenceGraphService::pending((int) ($_GET['top'] ?? 20))]); }
+        if ($path === '/api/evidence/extract' && $method === 'POST') {
+            $docId = (int) ($d['doc_id'] ?? 0);
+            if ($docId <= 0) { json_out(['ok' => false, 'error' => 'doc_id 必填']); }
+            json_out(EvidenceGraphService::extract($docId, (string) ($d['mode'] ?? 'local')));
+        }
+        if ($path === '/api/evidence/decide' && $method === 'POST') {
+            json_out(EvidenceGraphService::decide((int) ($d['id'] ?? 0), (string) ($d['decision'] ?? ''), $meName));
+        }
+        if ($path === '/api/evidence/promote' && $method === 'POST') {
+            json_out(EvidenceGraphService::promote((int) ($d['id'] ?? 0)));
+        }
+        json_out(['ok' => false, 'error' => '未知证据链操作']);
+    }
+    /* ⚖️ P1-④ 文档级冲突（2026-11-30）：同指标跨文档取值不同，并列保留、人工裁决 */
+    if (str_starts_with($path, '/api/kb-conflict/')) {
+        require_once __DIR__ . '/../core/KbConflictService.php';
+        if ($path === '/api/kb-conflict/list' && $method === 'GET') { json_out(KbConflictService::list((string) ($_GET['status'] ?? 'open'), (int) ($_GET['top'] ?? 100))); }
+        if ($path === '/api/kb-conflict/stats' && $method === 'GET') { json_out(KbConflictService::stats()); }
+        if ($path === '/api/kb-conflict/detect' && $method === 'POST') { json_out(KbConflictService::detectFromEvidence((int) ($d['top'] ?? 200))); }
+        if ($path === '/api/kb-conflict/add' && $method === 'POST') {
+            json_out(KbConflictService::add((string) ($d['subject'] ?? ''), (int) ($d['doc_a'] ?? 0), (string) ($d['value_a'] ?? ''),
+                (int) ($d['doc_b'] ?? 0), (string) ($d['value_b'] ?? ''), (string) ($d['note'] ?? ''), $meName));
+        }
+        if ($path === '/api/kb-conflict/resolve' && $method === 'POST') {
+            json_out(KbConflictService::resolve((int) ($d['id'] ?? 0), (string) ($d['decision'] ?? ''), $meName));
+        }
+        json_out(['ok' => false, 'error' => '未知冲突操作']);
+    }
+    /* 🕸️ P1-⑥ 跨文档两跳检索（2026-11-30）：每跳留痕，无据显式标注 */
+    if ($path === '/api/multihop/search' && $method === 'POST') {
+        require_once __DIR__ . '/../core/MultiHopService.php';
+        json_out(MultiHopService::search((string) ($d['query'] ?? ''), (int) ($d['top'] ?? 5), $meName));
+    }
+    /* ✅ P3-⑩ 检索类验收题（2026-11-30）：复用 onto_competency，回测留痕 */
+    if (str_starts_with($path, '/api/retrieval-eval/')) {
+        require_once __DIR__ . '/../core/RetrievalEvalService.php';
+        if ($path === '/api/retrieval-eval/list' && $method === 'GET') {
+            json_out(RetrievalEvalService::listing());
+        }
+        if ($path === '/api/retrieval-eval/seed' && $method === 'POST') {
+            json_out(RetrievalEvalService::seed());
+        }
+        if ($path === '/api/retrieval-eval/run' && $method === 'POST') {
+            $code = trim((string) ($d['code'] ?? ''));
+            json_out($code !== '' ? RetrievalEvalService::runOne($code) : RetrievalEvalService::runAll());
+        }
+        json_out(['ok' => false, 'error' => '未知验收题操作']);
     }
     /* 🧠 R1–R5（2026-10-26）：Harness 执行壳 + 六环门 + 路由 */
     if (str_starts_with($path, '/api/harness/')) {

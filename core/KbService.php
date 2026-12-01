@@ -10,6 +10,8 @@
 /* 🔒 类存在守卫（2026-09-22 掘其用 · 方案 B2）：让本文件【幂等加载】
    —— 无论被 require / require_once、从何处加载，重复加载都不再触发
       `Fatal error: Cannot redeclare class KbService`（平台级治本）。 */
+/* 依赖加载须在守卫前：PHP 8.5 final class 提前绑定会让守卫跳过 require。 */
+require_once __DIR__ . '/KbIncrementService.php';
 if (class_exists('KbService', false)) { return; }
 
 final class KbService
@@ -31,13 +33,29 @@ final class KbService
 
     /* ================= 入库（upsert） ================= */
 
-    public static function add(string $dtype, string $source, int $bizId, string $title, string $content, float $weight = 1.0, string $domain = ''): void
+    /** 2026-11-30 P2-⑦：返回变更信息供增量索引/抽取使用（旧调用方忽略返回值即可）。 */
+    public static function add(string $dtype, string $source, int $bizId, string $title, string $content, float $weight = 1.0, string $domain = ''): array
     {
+        KbIncrementService::ensureSchema();
         $pdo = Database::pdo();
         $fts = self::bigram($title . ' ' . $content);
-        $pdo->prepare('INSERT INTO kb_docs (dtype, source, biz_id, title, content, fts, weight, domain, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,datetime("now","localtime"),datetime("now","localtime"))
-            ON CONFLICT(dtype, source, biz_id) DO UPDATE SET title=?, content=?, fts=?, updated_at=datetime("now","localtime")')
-            ->execute([$dtype, $source, $bizId, $title, $content, $fts, $weight, $domain, $title, $content, $fts]);
+        $hash = KbIncrementService::hash($title, $content);
+        $old = $pdo->prepare('SELECT id, content_hash FROM kb_docs WHERE dtype=? AND source=? AND biz_id=? LIMIT 1');
+        $old->execute([$dtype, $source, $bizId]);
+        $prev = $old->fetch(PDO::FETCH_ASSOC) ?: null;
+        $changed = (!$prev || (string) ($prev['content_hash'] ?? '') !== $hash);
+        $pdo->prepare('INSERT INTO kb_docs (dtype, source, biz_id, title, content, fts, weight, domain, content_hash, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,datetime("now","localtime"),datetime("now","localtime"))
+            ON CONFLICT(dtype, source, biz_id) DO UPDATE SET title=excluded.title, content=excluded.content,
+              fts=excluded.fts, content_hash=excluded.content_hash, domain=excluded.domain,
+              updated_at=datetime("now","localtime")')
+            ->execute([$dtype, $source, $bizId, $title, $content, $fts, $weight, $domain, $hash]);
+        $docId = (int) ($prev['id'] ?? 0);
+        if ($docId === 0) {
+            $q = $pdo->prepare('SELECT id FROM kb_docs WHERE dtype=? AND source=? AND biz_id=? LIMIT 1');
+            $q->execute([$dtype, $source, $bizId]);
+            $docId = (int) $q->fetchColumn();
+        }
+        return ['ok' => true, 'doc_id' => $docId, 'changed' => $changed, 'content_hash' => $hash];
     }
 
     /** 反馈加权（自进化：采用 +、拒绝 -） */

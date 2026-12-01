@@ -181,7 +181,7 @@ function sec(string $id, string $icon, string $title, string $desc, array $block
 <?php
   echo sec('rich', '📄', '富文本 / 附件 / 码', '已有能力封装为积木（引用既有实现）', [
       ['富文本编辑器', 'PLMDocEditor', '<div style="font-size:12px;color:var(--p-sub);line-height:1.7">自研轻量文档编辑器：查看态 A4 纸 + ✏️编辑 + 🖨打印（只打内容）<br><b>积木用法：</b><code>data-doc-editor="true"</code> 属性接入任意字段</div>', '智味 15 字段已接入，三栏布局（左排版/中A4/右插入）'],
-      ['附件预览', 'preview.php', '<div style="font-size:12px;color:var(--p-sub);line-height:1.7">全格式在线预览：图片魔数校验 / PDF inline / 文本转义 / Office 解析为 HTML<br><b>下载受权限控制</b>（默认仅 admin）</div>', '上传/拍照/扫码三来源，统一 PLMPreviewViewer'],
+      ['附件预览', 'preview.php', '<div style="font-size:12px;color:var(--p-sub);line-height:1.7">支持图片 / PDF inline / 纯文本转义预览；<b>Office 等格式不解析</b>，仅提示下载（2026-11-30 已按实际能力校准）<br><b>下载受权限控制</b>（默认仅 admin）</div>', '上传/拍照/扫码三来源，预览走 /preview.php?table=…&id=…'],
       ['扫码与二维码', 'deeplink', '<div style="font-size:12px;color:var(--p-sub);line-height:1.7">打印必带二维码 → 扫描直达记录；导航条扫一扫 → URL 跳转 / 条码回填输入框<br><b>积木用法：</b>打印模板嵌 <code>qr-code</code> 容器</div>', '扫码智能分流：URL→跳转，条码→回填'],
       ['流程图', 'flow 引擎', '<div style="font-size:12px;color:var(--p-sub);line-height:1.7">流程中心节点编排：<span class="badge badge-gray">发起提交</span> → <span class="badge badge-info">主管复核</span> → <span class="badge badge-info">经理审核</span> → <span class="badge badge-ok">总监核定</span><br><b>积木用法：</b>流程定义 + 节点胶囊串联展示</div>', '审批节点自定义串联，状态徽标随流转变色'],
   ]);

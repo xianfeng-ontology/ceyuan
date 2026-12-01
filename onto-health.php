@@ -78,6 +78,32 @@ pre{background:#f7f6f2;padding:10px;border-radius:8px;font-size:11px;overflow:au
   </div>
 
   <div class="card">
+    <b>📝 能力问题 / 验收题（差异①）</b> <span class="sub">业务真会问的问题＝需求＝验收题；上线后同一套题回测</span>
+    <div id="comp-box" class="grid"></div>
+    <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+      <input id="cp-code" placeholder="题号（如 Q-GOLD-LINE）" style="min-width:160px">
+      <input id="cp-q" placeholder="业务问题（如 金牌客户专线断了怎么办）" style="flex:1;min-width:240px">
+      <input id="cp-expect" placeholder="期望答案要点（可选）" style="flex:1;min-width:200px">
+      <input id="cp-owner" placeholder="出题人/负责人" style="min-width:130px">
+      <button class="btn" onclick="compSave()">＋ 加题</button>
+    </div>
+    <div id="comp-list" style="margin-top:8px"></div>
+    <div style="margin-top:8px"><button class="btn2" onclick="compTriage()">查看答错排查顺序</button></div>
+    <pre id="comp-triage" style="display:none"></pre>
+  </div>
+
+  <div class="card">
+    <b>🧩 文档证据链（P0-② · 2026-11-30）</b> <span class="sub">kb_docs → 实体/共现 → 人工裁决 → 入图；默认本地词典识别，不外发</span>
+    <div id="evd-box" class="grid"></div>
+    <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+      <input id="evd-doc" placeholder="kb_docs.id（如 2）" style="min-width:160px">
+      <button class="btn" onclick="evdExtract()">抽取证据</button>
+      <button class="btn2" onclick="loadEvidence()">刷新</button>
+    </div>
+    <div id="evd-list" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card">
     <b>🧱 主数据第一公里（M1/M5）</b> <span class="sub">物料名称覆盖/重复率/规则库（规则必须带“为什么”）</span>
     <div id="md-box" class="grid"></div>
     <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
@@ -212,7 +238,87 @@ function loadMetrics(){
       +ms.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+esc(m.metriccode)+'</td><td>'+(m.computable?'✅':'—')+'</td><td style="font-size:11px;color:#8a8880">'+esc((m.definition||'').slice(0,60))+'</td></tr>').join('')+'</table>';
   }).catch(function(){toastMsg('网络错误');});
 }
-loadValidate(); loadActions(); loadReuse(); loadMetrics(); loadMaster(); loadEvents();
+function loadComp(){
+  fetch('/api/onto/competency/list').then(r=>r.json()).then(function(j){
+    var s=j.stats||{};
+    document.getElementById('comp-box').innerHTML =
+      '<div class="tile"><b>'+(s.total||0)+'</b><span>题目总数</span></div>'
+      +'<div class="tile"><b>'+(s.active||0)+'</b><span>启用 active</span></div>'
+      +'<div class="tile"><b class="'+(s.pass_rate>=80?'ok':'warn')+'">'+(s.pass_rate||0)+'%</b><span>通过率(≥80%)</span></div>'
+      +'<div class="tile"><b>'+(s.pass_ge_80||0)+'</b><span>已达标题目</span></div>';
+    var items=j.items||[];
+    document.getElementById('comp-list').innerHTML=items.length?'<table><tr><th>题号</th><th>业务问题</th><th>域</th><th>负责人</th><th>通过率</th><th>回测</th><th>状态</th><th></th></tr>'
+      +items.map(function(x){
+        return '<tr><td>'+esc(x.code)+'</td><td>'+esc((x.question||'').slice(0,40))+'</td><td>'+esc(x.domain)+'</td><td>'+esc(x.owner)+'</td>'
+          +'<td>'+(x.pass_rate||0)+'% ('+(x.runs||0)+'次)</td>'
+          +'<td><button class="btn2" onclick="compCheck('+x.id+',1)">PASS</button> <button class="btn2" onclick="compCheck('+x.id+',0)">FAIL</button></td>'
+          +'<td>'+esc(x.status)+'</td><td>'+(x.status==='active'?'<button class="btn2" onclick="compSave(0,\''+esc(x.code)+'\',\''+esc(x.question).replace(/'/g,"\\'")+'\')">更新</button>':'')+'</td></tr>';
+      }).join('')+'</table>':'<div class="sub">暂无题目，先在上方加一道业务真题。</div>';
+  }).catch(function(){toastMsg('能力题加载失败');});
+}
+function compSave(id,code,q){
+  code=code||(document.getElementById('cp-code').value||'').trim();
+  q=q||(document.getElementById('cp-q').value||'').trim();
+  var expect=(document.getElementById('cp-expect').value||'').trim();
+  var owner=(document.getElementById('cp-owner').value||'').trim();
+  if(!code||!q){toastMsg('题号与业务问题必填');return;}
+  fetch('/api/onto/competency/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,question:q,expect:expect,owner:owner,status:'active'})})
+    .then(r=>r.json()).then(function(j){toastMsg(j.ok?'题目已入库':'失败：'+(j.error||''));loadComp();}).catch(function(){toastMsg('网络错误');});
+}
+function compCheck(id,pass){
+  var reason='';
+  if(!pass){ reason=prompt('FAIL 原因（数据/映射/权限/规则/本体）：')||''; }
+  fetch('/api/onto/competency/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,pass:!!pass,fail_reason:reason})})
+    .then(r=>r.json()).then(function(j){toastMsg(j.ok?('已记录 · 通过率 '+j.pass_rate+'%'):(j.error||'失败'));loadComp();}).catch(function(){toastMsg('网络错误');});
+}
+function compTriage(){
+  fetch('/api/onto/competency/triage').then(r=>r.json()).then(function(j){
+    var out=document.getElementById('comp-triage');out.style.display='block';
+    var s=(j.order||[]).map(function(k){return '  '+k+' → '+(j.steps[k]||'');}).join('\n');
+    out.textContent='答错排查顺序（最后才改本体）：\n'+s;
+  }).catch(function(){});
+}
+/* ── 文档证据链（P0-②） ── */
+function loadEvidence(){
+  fetch('/api/evidence/stats').then(r=>r.json()).then(function(j){
+    var b=j.by_status||{};
+    document.getElementById('evd-box').innerHTML =
+      '<div class="tile"><b>'+(b.pending||0)+'</b><span>待裁证据</span></div>'
+      +'<div class="tile"><b>'+(b.confirmed||0)+'</b><span>已确认</span></div>'
+      +'<div class="tile"><b>'+(b.rejected||0)+'</b><span>已驳回</span></div>'
+      +'<div class="tile"><b>'+(j.kb_relation||0)+'</b><span>kb_relation</span></div>'
+      +'<div class="tile"><b>'+(j.kb_lineage||0)+'</b><span>kb_lineage</span></div>';
+  });
+  fetch('/api/evidence/pending?top=20').then(r=>r.json()).then(function(j){
+    var rows=j.rows||[];
+    document.getElementById('evd-list').innerHTML = rows.length ? rows.map(function(x){
+      return '<div style="padding:4px 0;border-bottom:1px solid #eee;font-size:12px">'
+        +'#'+x.id+' · '+esc(x.entity)+' ['+esc(x.relation)+'→'+esc(x.target||'')+'] '
+        +'<span style="color:#888">'+esc((x.quote||'').slice(0,50))+'</span> '
+        +'<button class="btn2" onclick="evdDecide('+x.id+',\'confirm\')">确认并入图</button> '
+        +'<button class="btn2" onclick="evdDecide('+x.id+',\'reject\')">驳回</button></div>';
+    }).join('') : '<div class="sub">暂无待裁证据</div>';
+  });
+}
+function evdExtract(){
+  var id=+(document.getElementById('evd-doc').value||0);
+  if(!id){toastMsg('请填 kb_docs.id');return;}
+  toastMsg('抽取中…');
+  fetch('/api/evidence/extract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({doc_id:id,mode:'local'})})
+    .then(r=>r.json()).then(function(j){toastMsg(j.ok?('新建 '+j.created+' 条，跳过 '+j.skipped):(j.error||'失败'));loadEvidence();});
+}
+function evdDecide(id,decision){
+  fetch('/api/evidence/decide',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,decision:decision})})
+    .then(r=>r.json()).then(function(j){
+      if(!j.ok){toastMsg(j.error||'失败');return;}
+      if(decision==='confirm'){
+        fetch('/api/evidence/promote',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})})
+          .then(r=>r.json()).then(function(k){toastMsg(k.ok?('已入图：'+(k.written||[]).join(',')):('入图失败：'+(k.error||'')));loadEvidence();});
+      } else { toastMsg('已驳回'); loadEvidence(); }
+    });
+}
+
+loadValidate(); loadActions(); loadReuse(); loadMetrics(); loadMaster(); loadEvents(); loadComp(); loadEvidence();
 </script>
 </body>
 </html>

@@ -524,4 +524,12 @@ if ($path === '/api/upload/image' && $method === 'POST') {
     json_out(['ok' => true, 'url' => '/uploads/editor/' . $name, 'msg' => '上传成功']);
 }
 
+/* 2026-11-30 P2-⑧：研发文档附件 PDF/XLSX 解析入 kb_docs（domain 不开放） */
+if ($path === '/api/doc/attach-parse' && $method === 'POST') {
+    $me = dc_me(); if (!$me) { json_out(['ok' => false, 'error' => ['code' => 'NOAUTH']]); }
+    require_once __DIR__ . '/../core/DocumentParseService.php';
+    $in = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+    json_out(DocumentParseService::ingestAttachment('doc_attachment', (int) ($in['att_id'] ?? 0)));
+}
+
 

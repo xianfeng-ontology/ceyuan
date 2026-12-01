@@ -7,6 +7,7 @@
  * ============================================================ */
 require_once __DIR__ . '/Database.php';
 require_once __DIR__ . '/PromptService.php';
+require_once __DIR__ . '/ContextCompressService.php'; /* P2-⑨：正文按与标题相关度择优填充 */
 /* 🔒 类存在守卫（2026-09-22 掘其用 · 方案 B2）：让本文件【幂等加载】
    —— 无论被 require / require_once、从何处加载，重复加载都不再触发
       `Fatal error: Cannot redeclare class DocAiService`（平台级治本）。 */
@@ -59,12 +60,20 @@ final class DocAiService
         } catch (Throwable $e) { return null; }
     }
 
+    /** P2-⑨：正文按标题相关度择优压缩（替代固定前 1200 字） */
+    private static function bodyForAi(array $d): string
+    {
+        $plain = trim(preg_replace('/\s+/', ' ', (string) strip_tags((string) ($d['content'] ?? ''))));
+        $fit = ContextCompressService::fit(ContextCompressService::chunks($plain, 500), (string) ($d['title'] ?? ''), 1200, 5);
+        return implode("\n", array_column($fit['blocks'], 'text'));
+    }
+
     /** AI 文档摘要（草案） */
     public static function summarize(int $id): array
     {
         $d = self::doc($id);
         if (!$d) { return ['ok' => false, 'error' => '文档不存在']; }
-        $plain = trim(preg_replace('/\s+/', ' ', (string) strip_tags((string) ($d['content'] ?? ''))));
+        $plain = self::bodyForAi($d);
         $sys = (string) PromptService::get(Database::pdo(), 'doc_summarize',
             '你是研发文档资深编辑。根据文档内容输出 JSON：{"summary":"60字以内摘要","keywords":["关键词1","关键词2","关键词3"],"points":["要点1","要点2"]}。只输出 JSON。');
         $user = "标题：" . ($d['title'] ?? '') . "\n分类：" . ($d['category_name'] ?? '') . "\n正文：" . mb_substr($plain, 0, 1200) . "\n请生成摘要草案。";
@@ -84,7 +93,7 @@ final class DocAiService
     {
         $d = self::doc($id);
         if (!$d) { return ['ok' => false, 'error' => '文档不存在']; }
-        $plain = trim(preg_replace('/\s+/', ' ', (string) strip_tags((string) ($d['content'] ?? ''))));
+        $plain = self::bodyForAi($d);
         $sys = (string) PromptService::get(Database::pdo(), 'doc_review_assist',
             '你是研发文档审核专家。根据文档输出 JSON：{"summary":"内容要点60字","risks":["风险1"],"suggest":"审核建议60字","action":"通过/需修改"}。只输出 JSON。');
         $user = "标题：" . ($d['title'] ?? '') . "\n分类：" . ($d['category_name'] ?? '') . "\n正文：" . mb_substr($plain, 0, 1200) . "\n请给出审核意见草案。";

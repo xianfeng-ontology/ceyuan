@@ -330,10 +330,20 @@ if ($path === '/api/kb/attach' && $method === 'POST') {
         ->execute([$id, $realName, $savedName, (int) ($_FILES['file']['size'] ?? 0), $source, (int) ($me['id'] ?? 0), (string) ($me['name'] ?? $me['username'] ?? ''), date('Y-m-d H:i:s')]);
     json_out(['ok' => true, 'msg' => '上传成功']);
 }
+/* 2026-11-30 P2-⑧：PDF/XLSX 附件内容解析入 kb_docs（只解析本地落盘文件，domain 不开放） */
+if ($path === '/api/kb/attach-parse' && $method === 'POST') {
+    $me = kb_me(); if (!$me) { json_out(['ok' => false, 'error' => ['code' => 'NOAUTH']]); }
+    if (!Perm::can('kb_entry', 'edit', $me)) { json_out(['ok' => false, 'error' => '无编辑权限']); }
+    require_once __DIR__ . '/../core/DocumentParseService.php';
+    $in = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+    $table = (string) ($in['table'] ?? 'kb_attachment');
+    if (!in_array($table, ['kb_attachment', 'doc_attachment'], true)) { json_out(['ok' => false, 'error' => '附件表不合法']); }
+    json_out(DocumentParseService::ingestAttachment($table, (int) ($in['att_id'] ?? 0)));
+}
 if ($path === '/api/kb/attdel' && $method === 'POST') {
     $me = kb_me(); if (!$me) { json_out(['ok' => false, 'error' => ['code' => 'NOAUTH']]); }
     if (!Perm::can('kb_entry', 'edit', $me)) { json_out(['ok' => false, 'error' => '无编辑权限']); }
-    $in = json_decode((string) file_get_contents('php://input'), true) ?: $_POST;
+    $in = json_decode(file_get_contents('php://input'), true) ?: $_POST;
     $aid = (int) ($in['att_id'] ?? 0);
     $pdo = Database::pdo();
     $st = $pdo->prepare("SELECT * FROM kb_attachment WHERE id=?"); $st->execute([$aid]);

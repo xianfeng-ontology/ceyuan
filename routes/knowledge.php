@@ -110,8 +110,11 @@ if ($path === '/api/kb/sync' && $method === 'POST') {
     $me = currentUser();
     if (!$me) { json_out(['ok' => false, 'error' => ['code' => 'NOAUTH']]); }
     require_once __DIR__ . '/../core/KbService.php';
+    require_once __DIR__ . '/../core/KbIncrementService.php';
     $r = KbService::syncAll();
-    json_out(['ok' => true, 'approvals' => $r['approvals'], 'forms' => $r['forms']]);
+    // ⑦：同步后回填指纹/检查点；真实内容未变的文档不会被重复索引或抽取
+    $cp = KbIncrementService::bootstrap();
+    json_out(['ok' => true, 'approvals' => $r['approvals'], 'forms' => $r['forms'], 'checkpoint' => $cp]);
 }
 
 /* ---- 上传文档 ---- */

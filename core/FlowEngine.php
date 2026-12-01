@@ -485,6 +485,16 @@ class FlowEngine
                 ->execute([$actorName, $action === 'reject' ? 'flow_reject' : 'flow_approve', 'flow', 'flow_instance', (int) $iid,
                     mb_substr('流程' . $action . '：' . (string) ($node['node_name'] ?? '') . ' 意见：' . $comment, 0, 200), $now]);
         } catch (Throwable $e) {}
+        /* ── 2026-12-01 自动审批台账：智能体节点的人工最终裁决回写对照 ──
+           「AI 建议长期无异常」必须靠这里逐条累积，才不是拍脑袋放权；
+           人工改判会触发熔断自动摘除该节点白名单。台账失败不阻断审批。 */
+        if ((string) ($node['node_type'] ?? '') === 'agent') {
+            try {
+                require_once __DIR__ . '/FlowAutoApproveService.php';
+                FlowAutoApproveService::recordHuman($iid, (int) $node['id'],
+                    $action === 'reject' ? 'reject' : 'approve', $actorName);
+            } catch (Throwable $e) { /* 台账失败不影响审批主流程 */ }
+        }
         if ($action === 'reject') {
             $pdo->prepare("UPDATE flow_instances SET status='rejected',updated_at=? WHERE id=?")->execute([$now, $iid]);
             self::archiveToKb($iid); // G3 归档知识库（人脑决策样本）
@@ -555,9 +565,30 @@ class FlowEngine
                 if (!is_array($ag) || !isset($ag['level'])) {
                     return self::degradeAgentNode($iid, $nxt, new RuntimeException('evaluate 返回结构不完整'), $now, $bizData);
                 }
+                /* ── 2026-12-01 自动审批闸（老路拍板）：仅「长期无异常且显式配置」的节点可让 AI 决策自动通过 ──
+                   默认全关 + red 永不放行 + 样本/一致率门槛 + 改判熔断，全部判定在 FlowAutoApproveService。
+                   异常一律吞掉并保持人工路径（放权失败不能卡死流程）。 */
+                $autoQual = null;
+                if (!empty($ag['need_human']) && ($ag['level'] ?? '') !== 'red') {
+                    try {
+                        require_once __DIR__ . '/FlowAutoApproveService.php';
+                        $autoQual = FlowAutoApproveService::isAutoAllowed((int) ($nxt['id'] ?? 0), (string) $ag['level']);
+                        if (!empty($autoQual['allowed'])) {
+                            $ag['need_human'] = false;               // 有条件放权：AI 决策自动通过
+                            $ag['auto_approved'] = true;
+                        }
+                    } catch (Throwable $e) { $autoQual = null; }     // 闸门异常 ⇒ 维持人工
+                }
+                // AI 建议落台账（无论自动通过还是转人工，都能累积对照样本）
+                try {
+                    if (!isset($autoQual)) { require_once __DIR__ . '/FlowAutoApproveService.php'; }
+                    FlowAutoApproveService::recordAI($iid, (int) ($nxt['id'] ?? 0), (string) ($ag['level'] ?? ''),
+                        (string) ($ag['comment'] ?? ''), !empty($ag['auto_approved']));
+                } catch (Throwable $e) { /* 台账失败不影响审批主流程 */ }
+                $autoTag = !empty($ag['auto_approved']) ? '【AI自动审批】' : '';
                 // 智能体日志（核验过程+结论 → 知识库语料）——🧑‍💼 P0-3：绑定员工时 actor 标注到人（agent:code）
                 $pdo->prepare('INSERT INTO flow_logs (instance_id,step,role_key,actor,action,comment,created_at) VALUES (?,?,?,?,?,?,?)')
-                    ->execute([$iid, (int) $nxt['step'], $nxt['role_key'] ?? '', (string) ($ag['actor'] ?? 'agent'), $ag['level'] === 'red' ? 'reject' : 'approve', $ag['comment'], $now]);
+                    ->execute([$iid, (int) $nxt['step'], $nxt['role_key'] ?? '', (string) ($ag['actor'] ?? 'agent'), $ag['level'] === 'red' ? 'reject' : 'approve', $autoTag . (string) $ag['comment'], $now]);
                 if ($ag['need_human']) {
                     // 需要人工确认：停在智能体节点（表单显示核验报告供人决策）
                     $pdo->prepare('UPDATE flow_instances SET current_step=?,updated_at=? WHERE id=?')

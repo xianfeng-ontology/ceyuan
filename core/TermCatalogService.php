@@ -192,6 +192,16 @@ class TermCatalogService
             'definition' => '认证率=认证术语/术语总数；冲突=未裁决同词异议；词元=未吊销只读令牌'];
     }
 
+    /** MCP 知识库域白名单（2026-11-30）：默认仅通用/流程；配方、财务、审批等不对外暴露 */
+    private static function allowedDomains(): array
+    {
+        $env = getenv('CEYUAN_MCP_DOMAINS');
+        if (is_string($env) && trim($env) !== '') {
+            return array_values(array_filter(array_map('trim', explode(',', $env)), fn($x) => $x !== ''));
+        }
+        return ['通用', '流程'];
+    }
+
     /* ── T4 MCP：JSON-RPC 最小实现（initialize/tools.list/tools.call） ── */
     public static function mcp(array $req, string $actor): array
     {
@@ -206,6 +216,9 @@ class TermCatalogService
             return $ok(['tools' => [
                 ['name' => 'term.resolve', 'description' => '解析问题中的术语，返回认证定义与来源（未认证显式标注）', 'inputSchema' => ['type' => 'object', 'properties' => ['question' => ['type' => 'string']], 'required' => ['question']]],
                 ['name' => 'term.list', 'description' => '列出术语（可按状态过滤）', 'inputSchema' => ['type' => 'object', 'properties' => ['status' => ['type' => 'string']]]],
+                /* P1-⑤：知识库只读查询，域白名单默认仅通用/流程 */
+                ['name' => 'kb.search', 'description' => '检索知识库（仅通用/流程域可见；配方、财务、审批类不可见）', 'inputSchema' => ['type' => 'object', 'properties' => ['query' => ['type' => 'string'], 'top' => ['type' => 'integer'], 'domain' => ['type' => 'string']], 'required' => ['query']]],
+                ['name' => 'kb.evidence', 'description' => '按 kb_docs.id 取块级证据出处（含原文片段；仅开放域可见）', 'inputSchema' => ['type' => 'object', 'properties' => ['doc_id' => ['type' => 'integer']], 'required' => ['doc_id']]],
             ]]);
         }
         if ($method === 'tools/call') {
@@ -219,6 +232,61 @@ class TermCatalogService
             if ($name === 'term.list') {
                 $r = self::list((string) ($args['status'] ?? ''));
                 return $ok(['content' => [['type' => 'text', 'text' => json_encode($r, JSON_UNESCAPED_UNICODE)]]]);
+            }
+            /* ── P1-⑤ 知识库只读查询 ── */
+            $allowed = self::allowedDomains();
+            if ($name === 'kb.search') {
+                $q = trim((string) ($args['query'] ?? ''));
+                if ($q === '') { return $err(-32602, 'query 必填'); }
+                $top = max(1, min(20, (int) ($args['top'] ?? 5)));
+                $domain = (string) ($args['domain'] ?? '');
+                if ($domain !== '' && !in_array($domain, $allowed, true)) {
+                    return $err(-32603, 'domain 未开放：' . $domain . '；可用：' . implode('/', $allowed));
+                }
+                require_once __DIR__ . '/KbService.php';
+                // KbService::search 的 domain 是软加权，必须再硬过滤，防敏感域泄露
+                $hits = KbService::search($q, min(20, $top * 4), $domain);
+                $rows = [];
+                foreach ($hits as $h) {
+                    $d = (string) ($h['domain'] ?? '');
+                    $dt = (string) ($h['dtype'] ?? '');
+                    // 二次闸门：审批意见/配方类即便标成「流程」也不对外暴露
+                    if (!in_array($d, $allowed, true) || in_array($dt, ['approval', 'recipe'], true)) { continue; }
+                    $rows[] = ['id' => (int) $h['id'], 'title' => (string) $h['title'],
+                        'snippet' => mb_substr((string) $h['content'], 0, 200, 'UTF-8'), 'domain' => $d, 'dtype' => $dt];
+                    if (count($rows) >= $top) { break; }
+                }
+                $r = ['ok' => true, 'rows' => $rows, 'count' => count($rows),
+                    'note' => '仅返回白名单域知识：' . implode('/', $allowed)];
+                return $ok(['content' => [['type' => 'text', 'text' => json_encode($r, JSON_UNESCAPED_UNICODE)]]]);
+            }
+            if ($name === 'kb.evidence') {
+                $docId = (int) ($args['doc_id'] ?? 0);
+                if ($docId <= 0) { return $err(-32602, 'doc_id 必填'); }
+                try {
+                    $pdo = Database::pdo();
+                    $sd = $pdo->prepare('SELECT title, domain, dtype FROM kb_docs WHERE id=?');
+                    $sd->execute([$docId]);
+                    $doc = $sd->fetch(PDO::FETCH_ASSOC);
+                    if (!$doc) { return $err(-32602, '文档不存在'); }
+                    if (!in_array((string) ($doc['domain'] ?? ''), $allowed, true)) {
+                        return $err(-32603, '该文档域未开放：' . (string) ($doc['domain'] ?? ''));
+                    }
+                    if (in_array((string) ($doc['dtype'] ?? ''), ['approval', 'recipe'], true)) {
+                        return $err(-32603, '该文档类型未开放：' . (string) $doc['dtype']);
+                    }
+                    // 只读：表不存在时返回空，不在 MCP 内建表
+                    $has = (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='kb_evidence'")->fetchColumn();
+                    $rows = [];
+                    if ($has > 0) {
+                        $se = $pdo->prepare('SELECT chunk_index, entity, canonical, relation, target, quote, status FROM kb_evidence WHERE kb_doc_id=? ORDER BY chunk_index LIMIT 50');
+                        $se->execute([$docId]);
+                        $rows = $se->fetchAll(PDO::FETCH_ASSOC);
+                    }
+                    $r = ['ok' => true, 'doc_id' => $docId, 'title' => (string) $doc['title'], 'rows' => $rows,
+                        'note' => $has > 0 ? '块级出处；未确认证据仅供核对' : '证据链未初始化'];
+                    return $ok(['content' => [['type' => 'text', 'text' => json_encode($r, JSON_UNESCAPED_UNICODE)]]]);
+                } catch (Throwable $e) { return $err(-32603, '读取失败：' . $e->getMessage()); }
             }
             return $err(-32601, '未知工具：' . $name);
         }

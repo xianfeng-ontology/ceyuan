@@ -9,6 +9,7 @@
 require_once __DIR__ . '/Database.php';
 require_once __DIR__ . '/PromptService.php';
 require_once __DIR__ . '/KbService.php';   /* D2 修：contextPack 降级路径用 KbService::search（缺 require ⇒ class not found 被 catch 吞掉） */
+require_once __DIR__ . '/ContextCompressService.php'; /* P2-⑨：按相关度动态压缩知识层上下文 */
 /* 🔒 类存在守卫（2026-09-22 掘其用 · 方案 B2）：让本文件【幂等加载】
    —— 无论被 require / require_once、从何处加载，重复加载都不再触发
       `Fatal error: Cannot redeclare class KbAiService`（平台级治本）。 */
@@ -337,6 +338,50 @@ final class KbAiService
        判据：① 每段有 source；② 给不存在的实体 ⇒ `no_evidence=true` 且 `sources=[]`；
             ③ 有本体码的实体 ⇒ `ontology` 段非空且带 cat_category 出处；④ 无知识命中 ⇒ 明确 `degraded`。
        证伪：出现无 source 的段／不存在实体仍返回"有据"／把无命中伪装成命中。 */
+    /** P0-③（2026-11-30）：给 knowledge 类出处补块级定位（kb_doc_id / chunk_index / quote）。
+     *  不改既有 kind/ref/label 语义；无块级证据时字段留空，绝不编造原文。 */
+    private static function attachBlockEvidence(array &$sources): void
+    {
+        try {
+            $pdo = Database::pdo();
+            foreach ($sources as &$s) {
+                if (($s['kind'] ?? '') !== 'knowledge') { continue; }
+                $ref = (string) ($s['ref'] ?? '');
+                $docId = 0; $ev = null;
+                if (preg_match('/^kb_docs:(\d+)$/', $ref, $m)) {
+                    $docId = (int) $m[1];
+                } elseif (preg_match('/^kb_relation:(\d+)$/', $ref, $m)) {
+                    $sr = $pdo->prepare('SELECT note FROM kb_relation WHERE id=?');
+                    $sr->execute([(int) $m[1]]);
+                    $note = (string) $sr->fetchColumn();
+                    if (preg_match('/evidence:#(\d+)/', $note, $em)) {
+                        $se = $pdo->prepare('SELECT kb_doc_id, chunk_index, quote FROM kb_evidence WHERE id=?');
+                        $se->execute([(int) $em[1]]);
+                        $ev = $se->fetch(PDO::FETCH_ASSOC) ?: null;
+                    }
+                }
+                if ($ev && $docId === 0) { $docId = (int) ($ev['kb_doc_id'] ?? 0); }
+                if ($docId > 0 && !$ev) {
+                    $se = $pdo->prepare('SELECT kb_doc_id, chunk_index, quote FROM kb_evidence WHERE kb_doc_id=? AND quote<>\'\' ORDER BY chunk_index LIMIT 1');
+                    $se->execute([$docId]);
+                    $ev = $se->fetch(PDO::FETCH_ASSOC) ?: null;
+                }
+                $quote = (string) ($ev['quote'] ?? '');
+                if ($quote === '' && $docId > 0) {
+                    // 兜底：向量索引里保留的原文块（VectorService 已切块）
+                    $sv = $pdo->prepare('SELECT v_embed FROM kb_docs WHERE id=?');
+                    $sv->execute([$docId]);
+                    $vecs = json_decode((string) $sv->fetchColumn(), true) ?: [];
+                    $quote = (string) ($vecs[0]['chunk'] ?? '');
+                }
+                $s['kb_doc_id'] = $docId > 0 ? $docId : null;
+                $s['chunk_index'] = $ev ? (int) $ev['chunk_index'] : ($quote !== '' ? 0 : null);
+                $s['quote'] = $quote !== '' ? mb_substr($quote, 0, 160, 'UTF-8') : '';
+            }
+            unset($s);
+        } catch (Throwable $e) { /* 表不存在/旧库不影响上下文包 */ }
+    }
+
     public static function contextPack(string $entity, int $recordId = 0, int $top = 5): array
     {
         $pdo = Database::pdo();
@@ -426,8 +471,8 @@ final class KbAiService
         } catch (Throwable $e) { $pack['degraded'][] = 'constraints: ' . $e->getMessage(); }
         $pack['layers']['constraints'] = $constraints;
 
-        /* ── 层⑤ 知识（先按本体码桥接，再降级到全文检索）── */
-        $kb = [];
+        /* ── 层⑤ 知识（先按本体码桥接，再降级到全文检索）· P2-⑨ 动态压缩 ── */
+        $kb = []; $kbRaw = []; $kbHit = false;
         try {
             $codes4 = [];
             foreach ($onto as $o) { $codes4[] = (string) $o['code']; }
@@ -436,25 +481,39 @@ final class KbAiService
                 $sk = $pdo->prepare("SELECT r.entry_id, r.target_code, COALESCE(e.title, json_extract(g.data_json,'$.title')) AS title, COALESCE(e.content, json_extract(g.data_json,'$.content')) AS content, COALESCE(e.status, json_extract(g.data_json,'$.status')) AS status FROM kb_relation r LEFT JOIN kb_entry e ON e.id=r.entry_id LEFT JOIN generic_records g ON g.id=r.entry_id AND g.entity='kb_entry' WHERE (r.deleted_at IS NULL OR r.deleted_at='') AND r.target_code IN ($ph4) LIMIT 20");
                 $sk->execute($codes4);
                 foreach ($sk->fetchAll(PDO::FETCH_ASSOC) as $r) {
-                    $kb[] = ['title' => (string) $r['title'], 'via' => 'ontology:' . $r['target_code'], 'status' => (string) $r['status'], 'excerpt' => mb_substr((string) $r['content'], 0, 300)];
+                    $kbRaw[] = ['text' => (string) $r['content'], 'title' => (string) $r['title'],
+                        'via' => 'ontology:' . $r['target_code'], 'status' => (string) $r['status']];
                     $pack['sources'][] = ['kind' => 'knowledge', 'ref' => 'kb_relation:' . (int) $r['entry_id'], 'label' => (string) $r['title']];
+                    $kbHit = true;
                 }
             }
-            if (!$kb && $entityExists) {
+            if (!$kbHit && $entityExists) {
                 /* 降级：全文检索（用实体名+字段标签作查询词）——**仅实体真实存在时**才降级，防"无据伪装有据" */
                 $terms = $entity . ' ' . implode(' ', array_slice(array_map(fn($x) => (string) $x['label'], $fields), 0, 5));
                 $hits = KbService::search(trim($terms), $top);
                 foreach ($hits as $h) {
-                    $kb[] = ['title' => (string) $h['title'], 'via' => 'fts(fallback)', 'excerpt' => mb_substr((string) $h['content'], 0, 300)];
+                    $kbRaw[] = ['text' => (string) $h['content'], 'title' => (string) $h['title'],
+                        'via' => 'fts(fallback)', 'status' => ''];
                     $pack['sources'][] = ['kind' => 'knowledge', 'ref' => 'kb_docs:' . (int) $h['id'], 'label' => (string) $h['title']];
                 }
                 if ($hits) { $pack['degraded'][] = 'knowledge: 本体桥无命中，已降级为全文检索（模糊层）'; }
             }
         } catch (Throwable $e) { $pack['degraded'][] = 'knowledge: ' . $e->getMessage(); }
+        if ($kbRaw) {
+            $fit = ContextCompressService::fit($kbRaw, $entity . ' ' . implode(' ', array_slice(array_map(fn($x) => (string) $x['label'], $fields), 0, 5)), 1600, 8);
+            foreach ($fit['blocks'] as $bk) {
+                $meta = $kbRaw[$bk['index']];
+                $kb[] = ['title' => $meta['title'], 'via' => $meta['via'], 'status' => $meta['status'],
+                    'excerpt' => $bk['text'], 'relevance' => $bk['score']];
+            }
+            $pack['layers']['compression'] = ['used' => $fit['used'], 'budget' => $fit['budget'],
+                'omitted' => $fit['omitted'], 'truncated' => $fit['truncated'], 'method' => 'relevance-fit'];
+        }
         $pack['layers']['knowledge'] = $kb;
 
         /* ── 终判：无任何出处 ⇒ 明示"无据"（不许模型自由发挥）── */
         if (!$entityExists) { $pack['sources'] = []; $pack['degraded'][] = 'entity: 该实体在平台内不存在（field_meta/form_defs/generic_records 三处均无命中）'; }
+        self::attachBlockEvidence($pack['sources']); // P0-③：knowledge 出处下沉到块级
         $pack['no_evidence'] = (count($pack['sources']) === 0);
         $pack['source_count'] = count($pack['sources']);
         return $pack;
@@ -472,7 +531,14 @@ final class KbAiService
         foreach (['ontology' => '本体定义', 'fields' => '字段定义', 'runtime' => '运行时记录', 'constraints' => '约束与红线', 'knowledge' => '知识'] as $k => $label) {
             if (empty($idx[$k])) { continue; }
             $out .= "\n## " . $label . "\n";
-            foreach ($idx[$k] as $s) { $n++; $out .= '[' . $n . '] ' . (string) $s['label'] . '（出处：' . (string) $s['ref'] . "）\n"; }
+            foreach ($idx[$k] as $s) {
+                $n++;
+                $out .= '[' . $n . '] ' . (string) $s['label'] . '（出处：' . (string) $s['ref'] . '）';
+                if (!empty($s['quote'])) {
+                    $out .= "\n    原文[" . (int) ($s['chunk_index'] ?? 0) . ']：' . (string) $s['quote'];
+                }
+                $out .= "\n";
+            }
         }
         if (!empty($pack['degraded'])) { $out .= "\n（注意：本次有降级/缺失项：" . implode('；', array_map('strval', $pack['degraded'])) . "）\n"; }
         return $out;
