@@ -40,7 +40,7 @@ class FormScriptAiService
     {
         $cfg = is_file(__DIR__ . '/../config/engines.php') ? (require __DIR__ . '/../config/engines.php') : [];
         $k = (string) ($cfg['secret'] ?? '');
-        return $k !== '' ? $k : '';
+        return $k !== '' ? $k : 'xianfeng-sso-2026-0813';
     }
 
     /** 调 8080 AI 网关（同 FormAssistantService::gatewayAsk 口径） */

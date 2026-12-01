@@ -376,8 +376,9 @@ class FlowEngine
         }
     }
 
-    /** 通过/驳回/加签/转签/撤回（G3 会签 or签 + 动作扩展） */
-    public static function run(int $iid, string $action, array $actor, string $comment = '', string $seal = '', string $source = 'system'): array
+    /** 通过/驳回/加签/转签/撤回（G3 会签 or签 + 动作扩展）
+     *  $opts 扩展（T4 2026-12-01）：['override_reason' => 人工代签理由] —— 仅 approve 且标准审批链时消费 */
+    public static function run(int $iid, string $action, array $actor, string $comment = '', string $seal = '', string $source = 'system', array $opts = []): array
     {
         $pdo = Database::pdo();
         $now = date('Y-m-d H:i:s');
@@ -475,6 +476,33 @@ class FlowEngine
         }
         // 已批过的人不能重复批（会签场景）
         if (in_array($actorName, $curAct['done'] ?? [], true)) { return ['ok' => false, 'error' => '您已在本节点审批过']; }
+        /* 🚦 T4（2026-12-01）· AI 必经位：标准审批链「审批提交前」AI 预审 gate
+           ── 只做标准审批链：AiGateService::isStandardFlow 为假 ⇒ 完全不介入（其它链零影响）
+           ── 开关 sys_config.ai_gate_standard_approval（默认 0=只记录放行 / 1=未通过不可提交）
+           ── 逃生门：超时(8s)/异常/不可解析 ⇒ verdict=unknown，绝不静默 pass；开关 1 时代签需 admin + 理由 ≥4 字
+           判据：开关 1 + block/unknown ⇒ 本函数返回 ok:false，且 flow_logs / flow_instances 不推进
+           证伪：拒绝后 flow_logs 仍新增该次审批行，或 flow_instances.current_step/status 被改 ⇒ 插桩失效 */
+        if ($action === 'approve') {
+            require_once __DIR__ . '/AiGateService.php';
+            $__gate = AiGateService::beforeApprove((int) $iid, $it, $node, $actor, (string) ($opts['override_reason'] ?? ''), ['comment' => $comment]);
+            /* 🔒 T7（2026-12-01）fail-safe：gate 返回缺 `allow` 键时**必须拒**，不得默认放行。
+               原 `?? true` 属"静默通过"隐患（AiGateService 异常/未来改契约时会被当成放行）；
+               改为 `?? false` ⇒ 缺键=不放行，符合"绝不静默 pass"判据。 */
+            if (($__gate['allow'] ?? false) !== true) {
+                return [
+                    'ok' => false,
+                    'error' => (string) ($__gate['message'] ?? 'AI 预审未通过，本次提交已被拒绝'),
+                    'error_code' => (string) ($__gate['error_code'] ?? 'AI_GATE_BLOCK'),
+                    'ai_gate' => [
+                        'verdict' => (string) ($__gate['verdict'] ?? 'unknown'),
+                        'reasons' => (array) ($__gate['reasons'] ?? []),
+                        'log_id' => (int) ($__gate['log_id'] ?? 0),
+                        'override_required' => true,
+                        'override_hint' => '如需强制提交，请由管理员填写 override_reason（人工代签理由，≥4 字）后重新提交；系统会留痕',
+                    ],
+                ];
+            }
+        }
         // 写日志（来源 email 时标注）
         $commentFull = $comment . ($source === 'email' ? '（邮件批复）' : '');
         $pdo->prepare('INSERT INTO flow_logs (instance_id,step,role_key,actor,action,comment,seal,created_at) VALUES (?,?,?,?,?,?,?,?)')

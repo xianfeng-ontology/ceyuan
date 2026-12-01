@@ -205,6 +205,8 @@ if ($path === '') {
 
 /* ==================== 路由分发（2026-08-10 巨石拆分：32 域 → routes/ 按原顺序 require） ==================== */
 /* 🔐 跨服务器互信路由置顶：SSO 票据登录 / 签名体检（先于通用路由匹配） */
+require __DIR__ . "/routes/ods.php";          /* 📦 T3：ODS 只读摘要（本机 2026-12-01，回拉时保留） */
+require __DIR__ . "/routes/evidence.php";   /* 🔎 S2：证据层（本机 2026-12-01，回拉时保留） */
 require __DIR__ . '/routes/cross_sso.php';
 require __DIR__ . '/routes/auth.php';
 require __DIR__ . '/routes/security.php';
