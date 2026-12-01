@@ -17,10 +17,12 @@ if (str_starts_with($path, '/api/chat/')) {
     @set_time_limit(300);
     $body = json_decode(file_get_contents('php://input'), true) ?: [];
     $cfgFile = __DIR__ . '/../config/engines.php';
-    $ekey = is_file($cfgFile) ? ((require $cfgFile)['secret'] ?? '') : '';
+    $engCfg = is_file($cfgFile) ? (require $cfgFile) : [];
+    $ekey = (string) ($engCfg['secret'] ?? '');
+    $gwBase = (string) ($engCfg['gateway_base'] ?? 'http://127.0.0.1/api/ai-gateway/v1');
 
-    $gatewayAsk = function (array $messages, int $maxTokens = 2000) use ($ekey) {
-        $base = 'http://127.0.0.1:8080/api/ai-gateway/v1';
+    $gatewayAsk = function (array $messages, int $maxTokens = 2000) use ($ekey, $gwBase) {
+        $base = $gwBase;
         $ch = curl_init($base . '/chat/completions');
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 120,
@@ -38,7 +40,7 @@ if (str_starts_with($path, '/api/chat/')) {
 
     /* ── AI 就绪检测（老路 2026-08-14：对话前先检测 AI 是否到位，避免白说）── */
     if ($path === '/api/chat/status' && $method === 'GET') {
-        $base = 'http://127.0.0.1:8080/api/ai-gateway/v1';
+        $base = $gwBase;
         $ch = curl_init($base . '/models');
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5,

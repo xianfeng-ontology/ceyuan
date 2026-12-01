@@ -112,8 +112,10 @@ if ($method === 'POST' && $path === '/api/annot/run') {
     $prompt = $tpl . "\n\n目标数据：\n" . $listStr . "\n整体返回 JSON 数组（每项目标一个对象，含 id 与 items），不要其他文字。";
     /* AI 网关 */
     $cfgFile = __DIR__ . '/../config/engines.php';
-    $ekey = is_file($cfgFile) ? ((require $cfgFile)['secret'] ?? '') : '';
-    $ch = curl_init('http://127.0.0.1:8080/api/ai-gateway/v1/chat/completions');
+    $engCfg = is_file($cfgFile) ? (require $cfgFile) : [];
+    $ekey = (string) ($engCfg['secret'] ?? '');
+    $gwBase = (string) ($engCfg['gateway_base'] ?? 'http://127.0.0.1/api/ai-gateway/v1');
+    $ch = curl_init($gwBase . '/chat/completions');
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 120,
         CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-AI-Key: ' . $ekey],

@@ -35,7 +35,7 @@ if ($path === '/api/sysconfig' && $method === 'GET') {
     // 🤖 AI 引擎配置组（统一配置：portal 一处管理 → 下发智味/策元）
     $groups['ai_engine'] = ['title' => ($catalogs['ai_engine'] ?? ''), 'items' => [
         ['key' => 'ai_engine_driver', 'value' => Config::get('ai_engine_driver', 'openai_compat'), 'type' => 'select', 'label' => 'AI 驱动', 'options' => 'openai_compat,simulated'],
-        ['key' => 'ai_engine_base_url', 'value' => Config::get('ai_engine_base_url', 'http://127.0.0.1:8080/api/ai-gateway/v1'), 'type' => 'string', 'label' => 'AI 网关地址（模型池）', 'options' => null],
+        ['key' => 'ai_engine_base_url', 'value' => Config::get('ai_engine_base_url', 'http://127.0.0.1/api/ai-gateway/v1'), 'type' => 'string', 'label' => 'AI 网关地址（模型池）', 'options' => null],
         ['key' => 'ai_engine_api_key', 'value' => Config::get('ai_engine_api_key', ''), 'type' => 'password', 'label' => 'AI 网关密钥', 'options' => null],
         ['key' => 'ai_engine_model_chat', 'value' => Config::get('ai_engine_model_chat', 'auto'), 'type' => 'string', 'label' => '对话模型（auto=智能路由）', 'options' => null],
         ['key' => 'ai_engine_model_vision', 'value' => Config::get('ai_engine_model_vision', 'auto'), 'type' => 'string', 'label' => '视觉模型（auto=智能路由）', 'options' => null],
@@ -98,7 +98,7 @@ if ($path === '/api/sysconfig' && $method === 'POST') {
             $secret = $engCfg['secret'] ?? '';
             $d = [
                 'driver' => Config::get('ai_engine_driver', 'openai_compat'),
-                'base_url' => Config::get('ai_engine_base_url', 'http://127.0.0.1:8080/api/ai-gateway/v1'),
+                'base_url' => Config::get('ai_engine_base_url', 'http://127.0.0.1/api/ai-gateway/v1'),
                 'api_key' => Config::get('ai_engine_api_key', $secret),
                 'model_chat' => Config::get('ai_engine_model_chat', 'auto'),
                 'model_vision' => Config::get('ai_engine_model_vision', 'auto'),

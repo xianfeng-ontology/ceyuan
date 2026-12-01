@@ -121,7 +121,9 @@ if ($method === 'POST' && $path === '/api/cat/recommend') {
     $tree = catTreeAll($pdo, $ENTITIES[$ent]['root']);
     /* AI 网关调用 */
     $cfgFile = __DIR__ . '/../config/engines.php';
-    $ekey = is_file($cfgFile) ? ((require $cfgFile)['secret'] ?? '') : '';
+    $engCfg = is_file($cfgFile) ? (require $cfgFile) : [];
+    $ekey = (string) ($engCfg['secret'] ?? '');
+    $gwBase = (string) ($engCfg['gateway_base'] ?? 'http://127.0.0.1/api/ai-gateway/v1');
     $listStr = '';
     foreach ($mats as $i => $m) { $listStr .= ($i + 1) . '. ' . $m['code'] . ' ' . $m['name'] . ($m['desc'] !== '' ? '（' . $m['desc'] . '）' : '') . "\n"; }
     $isKb = (($ENTITIES[$ent]['src'] ?? '') === 'kb_docs');
@@ -136,7 +138,7 @@ if ($method === 'POST' && $path === '/api/cat/recommend') {
         . ($isKb ? "文档清单：\n" : "物料清单：\n") . $listStr . "\n"
         . "对每个{$objName}返回一行 JSON：{\"id\":物料ID,\"category\":\"分类编码\",\"confidence\":0-1,\"reason\":\"理由\"}\n"
         . "整体返回 JSON 数组，不要其他文字。";
-    $ch = curl_init('http://127.0.0.1:8080/api/ai-gateway/v1/chat/completions');
+    $ch = curl_init($gwBase . '/chat/completions');
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 120,
         CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-AI-Key: ' . $ekey],

@@ -33,7 +33,7 @@ return [
     'ttl'     => 300,
     'peers'   => $peers,
     // 统一 AI 网关地址（模型池智能路由 · env 可覆盖 XF_GATEWAY_BASE）
-    'gateway_base' => $env('XF_GATEWAY_BASE', 'http://127.0.0.1:8080/api/ai-gateway/v1'),
+    'gateway_base' => $env('XF_GATEWAY_BASE', 'http://127.0.0.1/api/ai-gateway/v1'),
 
     /**
      * 🔓 跨引擎只读页白名单（2026-09-17 掘其用 · 方案三 S1 · 老路裁定）

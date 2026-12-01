@@ -364,14 +364,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         @ini_set('max_execution_time', '300');
         @set_time_limit(300);
         $cfgFile = __DIR__ . '/../config/engines.php';
-        $ekey = is_file($cfgFile) ? ((require $cfgFile)['secret'] ?? 'xianfeng-engine') : 'xianfeng-engine';
+        $engCfg = is_file($cfgFile) ? (require $cfgFile) : [];
+        $ekey = (string) ($engCfg['secret'] ?? '');
+        $gwBase = (string) ($engCfg['gateway_base'] ?? 'http://127.0.0.1/api/ai-gateway/v1');
         $prompt = trim((string) ($d['system'] ?? ''));
         $user = trim((string) ($d['user'] ?? ''));
         if ($user === '') { json_out(['ok' => false, 'error' => '内容为空']); }
         $msgs = [];
         if ($prompt !== '') { $msgs[] = ['role' => 'system', 'content' => $prompt]; }
         $msgs[] = ['role' => 'user', 'content' => $user];
-        $ch = curl_init('http://127.0.0.1:8080/api/ai-gateway/v1/chat/completions');
+        $ch = curl_init($gwBase . '/chat/completions');
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 180, CURLOPT_POST => true,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-AI-Key: ' . $ekey],
             CURLOPT_POSTFIELDS => json_encode(['messages' => $msgs, 'max_tokens' => (int) ($d['max_tokens'] ?? 3000)])]);

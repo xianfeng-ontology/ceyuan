@@ -23,7 +23,7 @@ if (str_starts_with($path, '/api/smart/')) {
         $gwCfg = is_file(__DIR__ . '/../config/engines.php') ? (require __DIR__ . '/../config/engines.php') : [];
         $payload = ['messages' => $messages, 'max_tokens' => $maxTokens];
         if ($modelId !== null) { $payload['model_id'] = $modelId; }
-        $base = (string) ($gwCfg['gateway_base'] ?? 'http://127.0.0.1:8080/api/ai-gateway/v1');
+        $base = (string) ($gwCfg['gateway_base'] ?? 'http://127.0.0.1/api/ai-gateway/v1');
         $ch = curl_init($base . '/chat/completions');
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 120,
