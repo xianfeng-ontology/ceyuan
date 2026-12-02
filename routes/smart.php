@@ -27,7 +27,7 @@ if (str_starts_with($path, '/api/smart/')) {
         $ch = curl_init($base . '/chat/completions');
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true, CURLOPT_POST => true, CURLOPT_TIMEOUT => 120,
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-AI-Key: ' . (string) ($gwCfg['secret'] ?? 'xianfeng-sso-2026-0813')],
+            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-AI-Key: ' . (string) ($gwCfg['secret'] ?? '')],
             CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
         ]);
         $resp = curl_exec($ch); $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
