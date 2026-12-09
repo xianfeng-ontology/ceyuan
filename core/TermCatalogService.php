@@ -120,7 +120,12 @@ class TermCatalogService
         return ['ok' => true];
     }
 
-    /* ── T3 术语解析：问题→术语；未认证显式标注 ── */
+    /* ── T3 术语解析：问题→术语；**认证即闸门**（2026-12-09）──
+       依据：外部文章《Auto Ontology》——「只有被打上认证徽章的语义模型，才允许通过 MCP 等出口
+       被 Agent 当作可信事实使用」；坑#2「不认证就开放给 Agent ⇒ 基于错误语义给结论」。
+       改前实测：resolve() 返回全部命中术语，未认证只打 warning（软提示）⇒ 照样能被当权威用。
+       现改：区分 authoritative（certified）与 draft，**未认证的 definition 一律加"草案不可作为结论依据"前缀**，
+       并给出 gate 状态供上层硬判。 */
     public static function resolve(string $question, string $user = ''): array
     {
         $pdo = Database::pdo();
@@ -129,14 +134,175 @@ class TermCatalogService
         foreach ($rows as $r) {
             $term = (string) $r['term'];
             if ($term !== '' && mb_stripos($question, $term) !== false) {
-                $used[] = ['term' => $term, 'status' => $r['status'], 'definition' => $r['definition'], 'owner' => $r['owner'], 'source' => $r['source'], 'version' => (int) $r['version'], 'term_id' => (int) $r['id']];
-                if ($user !== '') { $pdo->prepare("INSERT INTO term_usage (term_key,question,asked_by,at) VALUES (?,?,?,?)")->execute([$r['term_key'], mb_substr($question, 0, 300), $user, date('Y-m-d H:i:s')]); }
+                $cert = ((string) $r['status'] === 'certified');
+                $def = (string) $r['definition'];
+                $used[] = [
+                    'term' => $term,
+                    'status' => $r['status'],
+                    'authoritative' => $cert,
+                    /* 未认证定义一律降级标注：防止上层把草案当权威 */
+                    'definition' => $cert ? $def : ('[未认证草案·不可作为结论依据] ' . $def),
+                    'owner' => $r['owner'], 'source' => $r['source'],
+                    'version' => (int) $r['version'], 'term_id' => (int) $r['id'],
+                ];
+                if ($user !== '') {
+                    $pdo->prepare("INSERT INTO term_usage (term_key,question,asked_by,at) VALUES (?,?,?,?)")
+                        ->execute([$r['term_key'], mb_substr($question, 0, 300), $user, date('Y-m-d H:i:s')]);
+                }
             }
         }
-        $un = array_values(array_filter($used, fn($u) => $u['status'] !== 'certified'));
-        return ['ok' => true, 'terms' => $used, 'uncertified' => $un,
-            'warning' => $un ? '含未认证术语：' . implode('、', array_map(fn($u) => $u['term'], $un)) : '',
-            'definition' => '未认证术语不得当权威；答案须带来源'];
+        $auth = array_values(array_filter($used, fn($u) => !empty($u['authoritative'])));
+        $un = array_values(array_filter($used, fn($u) => empty($u['authoritative'])));
+        return [
+            'ok' => true,
+            'terms' => $used,
+            'authoritative_terms' => $auth,
+            'uncertified' => $un,
+            /* 🔒 闸门三态：pass=有已认证术语可作依据；no_authoritative=只命中草案（不得下结论）；none=没命中任何术语 */
+            'gate' => $auth ? 'pass' : ($used ? 'no_authoritative' : 'none'),
+            'warning' => $un ? ('含未认证术语：' . implode('、', array_map(fn($u) => $u['term'], $un))) : '',
+            'guidance' => $auth
+                ? '可基于已认证术语作答，答案须带术语来源与版本'
+                : '未命中已认证术语 ⇒ 只能说明「该说法存在但未认证」，**不得作为结论依据**；如确需使用，请先走认证',
+        ];
+    }
+
+    /** 🔒 单术语闸门：能否被当作权威使用（certified + 有可执行 SQL 跑通） */
+    public static function gate(string $termKey): array
+    {
+        $pdo = Database::pdo();
+        $st = $pdo->prepare("SELECT term, status, sql_text, sql_status FROM term_catalog WHERE term_key=? OR term=? LIMIT 1");
+        $st->execute([$termKey, $termKey]);
+        $r = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$r) { return ['ok' => false, 'gate' => 'not_found', 'error' => '术语不存在：' . $termKey]; }
+        $cert = ((string) $r['status'] === 'certified');
+        $sqlOk = ((string) ($r['sql_status'] ?? '') === 'passed') && trim((string) ($r['sql_text'] ?? '')) !== '';
+        return [
+            'ok' => $cert && $sqlOk,
+            'term' => (string) $r['term'],
+            'certified' => $cert,
+            'sql_status' => (string) ($r['sql_status'] ?? 'none'),
+            'gate' => (!$cert ? 'uncertified' : (!$sqlOk ? 'no_verified_sql' : 'pass')),
+            'reason' => !$cert ? '术语未认证（不可作为权威事实）'
+                : (!$sqlOk ? '术语已认证但无可执行 SQL（取不到真实数字）' : ''),
+        ];
+    }
+
+    /* ══════════════════════════════════════════════════════════════════
+     * 🧩 术语 → 可执行 SQL（第三元锚定 · 2026-12-09）
+     * 依据：外部《Auto Ontology》——Terms + Relations + **SQL** 三元组；
+     *   「没有 SQL 的图谱只能聊天取不到数」。我方现状：82 条术语 0 条有 SQL。
+     * 安全约束（全部硬编码，不靠调用方自觉）：
+     *   ① 只允许单条 SELECT；禁写/DDL/ATTACH/PRAGMA 关键字
+     *   ② 执行走**只读连接**（mode=ro），术语 SQL 永远不可能写库
+     *   ③ 强制限行（外层包 LIMIT），防一次拉爆
+     *   ④ 闸门：必须 certified 且 sql_status=passed 才允许取数
+     * ══════════════════════════════════════════════════════════════════ */
+
+    /** SQL 安全校验：通过返回 null，否则返回拒绝原因 */
+    public static function sqlGuard(string $sql): ?string
+    {
+        $s = trim($sql);
+        if ($s === '') { return 'SQL 为空'; }
+        if (!preg_match('/^SELECT\b/i', $s)) { return '只允许 SELECT 语句'; }
+        if (preg_match('/\b(INSERT|UPDATE|DELETE|DROP|ALTER|ATTACH|DETACH|PRAGMA|VACUUM|REINDEX|CREATE|REPLACE|TRUNCATE)\b/i', $s)) {
+            return 'SQL 含禁止的关键字（只允许只读查询）';
+        }
+        if (substr_count(rtrim($s, "; \t\n"), ';') > 0) { return '不允许多语句'; }
+        return null;
+    }
+
+    /** 只读连接（术语 SQL 永不写库） */
+    private static function roPdo(): PDO
+    {
+        $pdo = Database::pdo();
+        $file = '';
+        foreach ($pdo->query('PRAGMA database_list')->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            if ((string) ($r['name'] ?? '') === 'main') { $file = (string) ($r['file'] ?? ''); break; }
+        }
+        if ($file === '') { throw new RuntimeException('无法定位主库文件，拒绝执行术语 SQL'); }
+        return new PDO('sqlite:file:' . $file . '?mode=ro', null, null,
+            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 5]);
+    }
+
+    /** 写入/更新术语 SQL（状态置 untested，必须自检通过才算数） */
+    public static function setSql(string $termKey, string $sql, string $user = ''): array
+    {
+        $bad = self::sqlGuard($sql);
+        if ($bad !== null) { return ['ok' => false, 'error' => $bad]; }
+        $pdo = Database::pdo();
+        $st = $pdo->prepare("SELECT id, term FROM term_catalog WHERE term_key=? OR term=? LIMIT 1");
+        $st->execute([$termKey, $termKey]);
+        $r = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$r) { return ['ok' => false, 'error' => '术语不存在：' . $termKey]; }
+        $pdo->prepare("UPDATE term_catalog SET sql_text=?, sql_status='untested', sql_tested_at=NULL, sql_test_error=NULL, updated_at=? WHERE id=?")
+            ->execute([trim($sql), date('Y-m-d H:i:s'), (int) $r['id']]);
+        return ['ok' => true, 'term' => (string) $r['term'], 'sql_status' => 'untested',
+            'note' => 'SQL 已写入但未自检；必须 testSql 通过才允许被取数'];
+    }
+
+    /** 自检：真跑一遍（文章要求"SQL 必须实际执行验证，不能只看语法"） */
+    public static function testSql(string $termKey): array
+    {
+        $pdo = Database::pdo();
+        $st = $pdo->prepare("SELECT id, term, sql_text FROM term_catalog WHERE term_key=? OR term=? LIMIT 1");
+        $st->execute([$termKey, $termKey]);
+        $r = $st->fetch(PDO::FETCH_ASSOC);
+        if (!$r) { return ['ok' => false, 'error' => '术语不存在：' . $termKey]; }
+        $sql = trim((string) ($r['sql_text'] ?? ''));
+        if ($sql === '') { return ['ok' => false, 'error' => '该术语还没有 SQL']; }
+        $bad = self::sqlGuard($sql);
+        $now = date('Y-m-d H:i:s');
+        if ($bad !== null) {
+            $pdo->prepare("UPDATE term_catalog SET sql_status='failed', sql_tested_at=?, sql_test_error=? WHERE id=?")
+                ->execute([$now, $bad, (int) $r['id']]);
+            return ['ok' => false, 'error' => $bad];
+        }
+        try {
+            $ro = self::roPdo();
+            $stmt = $ro->query('SELECT * FROM (' . $sql . ') LIMIT 3');
+            $rows = $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
+            $cols = $rows ? array_keys($rows[0]) : [];
+            /* 0 行也要分：语法/映射错会抛异常；能跑通但 0 行 ⇒ 提示核对口径（文章三态） */
+            $pdo->prepare("UPDATE term_catalog SET sql_status='passed', sql_tested_at=?, sql_test_error=NULL WHERE id=?")
+                ->execute([$now, (int) $r['id']]);
+            return ['ok' => true, 'term' => (string) $r['term'], 'sql_status' => 'passed',
+                'columns' => $cols, 'sample_rows' => count($rows),
+                'row_state' => $rows ? 'data' : 'empty',
+                'empty_hint' => $rows ? '' : 'SQL 可执行但 0 行：请确认是真无数据还是口径/映射有误'];
+        } catch (Throwable $e) {
+            $pdo->prepare("UPDATE term_catalog SET sql_status='failed', sql_tested_at=?, sql_test_error=? WHERE id=?")
+                ->execute([$now, mb_substr($e->getMessage(), 0, 300), (int) $r['id']]);
+            return ['ok' => false, 'error' => '执行失败：' . $e->getMessage(), 'sql_status' => 'failed'];
+        }
+    }
+
+    /**
+     * 取数（供 MCP term.query / 问数链路）：**闸门在此**——
+     * 未认证 ⇒ 拒；已认证但无 passed SQL ⇒ 拒；通过 ⇒ 只读执行 + 三态。
+     */
+    public static function runSql(string $termKey, int $limit = 50): array
+    {
+        $g = self::gate($termKey);
+        if (empty($g['ok'])) {
+            return ['ok' => false, 'gate' => $g['gate'] ?? 'blocked',
+                'error' => ($g['reason'] ?? '闸门未通过') . ' —— 该术语不得被当作可信事实取数'];
+        }
+        $pdo = Database::pdo();
+        $st = $pdo->prepare("SELECT sql_text FROM term_catalog WHERE term_key=? OR term=? LIMIT 1");
+        $st->execute([$termKey, $termKey]);
+        $sql = trim((string) $st->fetchColumn());
+        $limit = max(1, min(200, $limit));
+        try {
+            $ro = self::roPdo();
+            $rows = $ro->query('SELECT * FROM (' . $sql . ') LIMIT ' . $limit)->fetchAll(PDO::FETCH_ASSOC);
+            return ['ok' => true, 'term' => $g['term'], 'rows' => $rows, 'total' => count($rows),
+                'row_state' => $rows ? 'data' : 'empty',
+                'empty_hint' => $rows ? '' : '查询成功但 0 行：可能确无数据，也可能口径/映射有误 —— 请核对后再下结论'];
+        } catch (Throwable $e) {
+            return ['ok' => false, 'row_state' => 'error',
+                'error' => '执行失败（不是"没有数据"）：' . mb_substr($e->getMessage(), 0, 200)];
+        }
     }
 
     /* ── T4 API 词元 ── */
@@ -219,6 +385,9 @@ class TermCatalogService
                 /* P1-⑤：知识库只读查询，域白名单默认仅通用/流程 */
                 ['name' => 'kb.search', 'description' => '检索知识库（仅通用/流程域可见；配方、财务、审批类不可见）', 'inputSchema' => ['type' => 'object', 'properties' => ['query' => ['type' => 'string'], 'top' => ['type' => 'integer'], 'domain' => ['type' => 'string']], 'required' => ['query']]],
                 ['name' => 'kb.evidence', 'description' => '按 kb_docs.id 取块级证据出处（含原文片段；仅开放域可见）', 'inputSchema' => ['type' => 'object', 'properties' => ['doc_id' => ['type' => 'integer']], 'required' => ['doc_id']]],
+                /* 🧩 2026-12-09：术语→SQL 三级锚定的两个出口（只暴露已认证 + SQL 已跑通的术语） */
+                ['name' => 'term.sql', 'description' => '取术语对应的可执行 SQL（仅已认证且 SQL 自检通过的术语；否则拒绝）', 'inputSchema' => ['type' => 'object', 'properties' => ['term' => ['type' => 'string']], 'required' => ['term']]],
+                ['name' => 'term.query', 'description' => '执行术语 SQL 取真实数字（只读·限行·三态返回；未认证或 SQL 未跑通一律拒绝）', 'inputSchema' => ['type' => 'object', 'properties' => ['term' => ['type' => 'string'], 'limit' => ['type' => 'integer']], 'required' => ['term']]],
             ]]);
         }
         if ($method === 'tools/call') {
@@ -287,6 +456,30 @@ class TermCatalogService
                         'note' => $has > 0 ? '块级出处；未确认证据仅供核对' : '证据链未初始化'];
                     return $ok(['content' => [['type' => 'text', 'text' => json_encode($r, JSON_UNESCAPED_UNICODE)]]]);
                 } catch (Throwable $e) { return $err(-32603, '读取失败：' . $e->getMessage()); }
+            }
+            if ($name === 'term.sql') {
+                $tk = trim((string) ($args['term'] ?? ''));
+                if ($tk === '') { return $err(-32602, 'term 必填'); }
+                $g = self::gate($tk);
+                if (empty($g['ok'])) { return $err(-32603, ($g['reason'] ?? '闸门未通过') . '：' . $tk); }
+                $pdo = Database::pdo();
+                $st = $pdo->prepare("SELECT term, sql_text, sql_status, sql_tested_at FROM term_catalog WHERE term_key=? OR term=? LIMIT 1");
+                $st->execute([$tk, $tk]);
+                $row = $st->fetch(PDO::FETCH_ASSOC) ?: [];
+                $r = ['ok' => true, 'term' => (string) ($row['term'] ?? $tk), 'sql' => (string) ($row['sql_text'] ?? ''),
+                    'sql_status' => (string) ($row['sql_status'] ?? ''), 'tested_at' => (string) ($row['sql_tested_at'] ?? ''),
+                    'note' => '只读查询；执行请用 term.query（0 行与执行失败是两种不同情况）'];
+                return $ok(['content' => [['type' => 'text', 'text' => json_encode($r, JSON_UNESCAPED_UNICODE)]]]);
+            }
+            if ($name === 'term.query') {
+                $tk = trim((string) ($args['term'] ?? ''));
+                if ($tk === '') { return $err(-32602, 'term 必填'); }
+                $res = self::runSql($tk, (int) ($args['limit'] ?? 50));
+                if (empty($res['ok'])) {
+                    /* 闸门拒 / 执行失败：都按错误返回，**绝不返回"暂无数据"** */
+                    return $err(-32603, (string) ($res['error'] ?? '取数失败'));
+                }
+                return $ok(['content' => [['type' => 'text', 'text' => json_encode($res, JSON_UNESCAPED_UNICODE)]]]);
             }
             return $err(-32601, '未知工具：' . $name);
         }

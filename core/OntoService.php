@@ -54,7 +54,8 @@ class OntoService
         $flows = [];
         foreach ($pdo->query("SELECT id FROM flow_defs") as $r) { $flows[(int) $r['id']] = true; }
         $agents = [];
-        foreach ($pdo->query("SELECT code FROM agent_defs WHERE enabled=1") as $r) { $agents[(string) $r['code']] = true; }
+        require_once __DIR__ . '/AgentCatalogService.php';
+        foreach ($pdo->query("SELECT code FROM agent_defs WHERE " . AgentCatalogService::runnableSql()) as $r) { $agents[(string) $r['code']] = true; }
         foreach ($pdo->query("SELECT id, entity, action_code, impl_type, impl_ref FROM meta_action WHERE enabled=1") as $r) {
             $bad = '';
             switch ($r['impl_type']) {
@@ -210,9 +211,10 @@ class OntoService
             try {
             if ($bind['local']) {
                 $code = $bind['code'];
-                $row = $pdo->prepare('SELECT * FROM agent_defs WHERE code=? AND enabled=1'); $row->execute([$code]);
+                require_once __DIR__ . '/AgentCatalogService.php';
+                $row = $pdo->prepare('SELECT * FROM agent_defs WHERE code=? AND ' . AgentCatalogService::runnableSql()); $row->execute([$code]);
                 $ag = $row->fetch(PDO::FETCH_ASSOC);
-                if (!$ag) { return ['ok' => false, 'error' => '员工不存在或未启用：' . $code]; }
+                if (!$ag) { return ['ok' => false, 'error' => '员工不存在、未启用或已弃用：' . $code . '（弃用请走 Agent 目录状态机恢复）']; }
                 $sys = (string) ($ag['prompt'] ?? '');
                 $r = ModelRouter::askAny('llm', [['role' => 'system', 'content' => $sys], ['role' => 'user', 'content' => $msg]], ['temperature' => 0.3, 'max_tokens' => 800]);
                 if (!$r) { return ['ok' => false, 'error' => 'LLM 不可达']; }

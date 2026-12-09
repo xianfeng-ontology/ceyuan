@@ -66,7 +66,8 @@ class FlowAgentService
             $boundCode = $bind['code'];
             $boundEngine = $bind['engine'];
             if ($bind['local']) {
-                $stA = $pdo->prepare('SELECT code,name,domain,role,prompt,knowledge_domain FROM agent_defs WHERE code=? AND enabled=1');
+                require_once __DIR__ . '/AgentCatalogService.php';
+                $stA = $pdo->prepare('SELECT code,name,domain,role,prompt,knowledge_domain FROM agent_defs WHERE code=? AND ' . AgentCatalogService::runnableSql());
                 $stA->execute([$boundCode]);
                 $boundAgent = $stA->fetch(PDO::FETCH_ASSOC) ?: null;
             } else {
