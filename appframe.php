@@ -118,8 +118,10 @@ $statusCount = [];
 if ($entity !== '') {
     try {
         $rs = $pdo->prepare('SELECT id, data_json FROM generic_records WHERE entity=? ORDER BY id DESC LIMIT 500'); $rs->execute([$entity]);
+        require_once __DIR__ . '/core/mask-inc.php';
         foreach ($rs->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $d = json_decode((string) $r['data_json'], true) ?: [];
+            $d = mask_row((string) $entity, $d, is_array($user ?? null) ? $user : null);  /* 🔐 涉密字段按权限遮蔽（2026-12-03） */
             $d['_id'] = (int) $r['id'];
             $records[] = $d;
             if ($statusField !== '' && isset($d[$statusField])) { $v = (string) $d[$statusField]; $statusCount[$v] = ($statusCount[$v] ?? 0) + 1; }
@@ -621,6 +623,8 @@ body{font-family:'Segoe UI','Microsoft YaHei',sans-serif;background:#faf9f6;colo
               if ($lsStat !== '') { $sq .= " AND data_json LIKE ?"; $sp[] = '%"status":"' . $lsStat . '"%'; }
               $sq .= " ORDER BY id DESC LIMIT 100";
               $lst = $pdo->prepare($sq); $lst->execute($sp); $lsRows = $lst->fetchAll(PDO::FETCH_ASSOC);
+              require_once __DIR__ . '/core/mask-inc.php';
+              $lsRows = mask_rows((string) $entity, $lsRows, is_array($user ?? null) ? $user : null);  /* 🔐 列表页签脱敏（2026-12-03） */
           } catch (Throwable $e) { $lsRows = []; }
         ?>
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">

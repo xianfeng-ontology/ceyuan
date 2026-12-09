@@ -16,10 +16,23 @@
  * 安全：所有改写只在「代码段」进行，单引号字符串、注释一律原样透传，
  *       绝不改写数据值；无法等价翻译的语句宁可返回空结果，也不猜。
  */
+/* ⚠ 必须在下方 early-return 守卫之前 require：
+   `class PgsqlCompatPDO extends PDO` 继承内部类 ⇒ PHP 编译期提前绑定，
+   执行到守卫时类已存在 ⇒ 守卫成立并 return，其后顶层语句全被跳过（2026-12-08 实测）。 */
+if (!class_exists('LooseGroupBy', false)) {
+    require_once __DIR__ . '/LooseGroupBy.php';
+}
+
 if (class_exists('PgsqlCompatPDO', false)) { return; }
 
 class PgsqlCompatPDO extends PDO
 {
+    /** 驱动判定（供业务代码 "$pdo->isPg()" 使用；本类只在 pgsql 模式实例化） */
+    public function isPg(): bool
+    {
+        try { return $this->getAttribute(PDO::ATTR_DRIVER_NAME) === 'pgsql'; } catch (Throwable $e) { return true; }
+    }
+
     /** 本连接已缓存的 PG 标识符集合（表名+列名，小写） */
     private ?array $idents = null;
 
@@ -138,6 +151,12 @@ class PgsqlCompatPDO extends PDO
 
     private function rewrite(string $sql): string
     {
+        /* 电 0 步：宽松 GROUP BY 补全（SQLite 允许裸列，PG 不接受）
+           —— 取自智味 SqlCompat::translateLooseGroupBy，已生产验证。 */
+        if (stripos($sql, 'GROUP') !== false && class_exists('LooseGroupBy', false)) {
+            $sql = LooseGroupBy::translate($sql);
+        }
+
         // ① PRAGMA table_info(t) → 兼容函数（PG 无 PRAGMA 语句）
         $sql = preg_replace_callback(
             '/\bPRAGMA\s+table_info\s*\(\s*(?:"([^"]+)"|\'([^\']+)\'|([A-Za-z_][A-Za-z0-9_]*))\s*\)/i',
@@ -188,24 +207,81 @@ class PgsqlCompatPDO extends PDO
             if ($isIgnore) {
                 $out .= ' ON CONFLICT DO NOTHING';
             } else {
-                // REPLACE 语义：冲突时按插入列整体覆盖（排除 id 主键列）
-                $cols = [];
-                if (preg_match('/\bINSERT\s+INTO\s+[^\s(]+\s*\(([^)]*)\)/i', $out, $m)) {
-                    foreach (explode(',', $m[1]) as $c) {
-                        $c = trim(trim($c), '"');
-                        if ($c !== '' && strtolower($c) !== 'id') { $cols[] = $c; }
+                /* REPLACE 语义：PG 的 ON CONFLICT DO UPDATE 【必须】给冲突目标，
+                   否则报「需要推理规范或者约束名称」。目标取主键，退而取唯一索引。 */
+                $table = ''; $cols = [];
+                if (preg_match('/\bINSERT\s+INTO\s+([^\s(]+)\s*\(([^)]*)\)/i', $out, $m)) {
+                    $table = trim($m[1], '"`');
+                    foreach (explode(',', $m[2]) as $c) {
+                        $c = trim(trim($c), '"`');
+                        if ($c !== '') { $cols[] = $c; }
                     }
                 }
-                if ($cols) {
-                    $sets = implode(', ', array_map(
-                        static fn(string $c): string => '"' . $c . '"=EXCLUDED."' . $c . '"', $cols));
-                    $out .= ' ON CONFLICT DO UPDATE SET ' . $sets;
+                $target = $table !== '' ? $this->conflictColumns($table) : [];
+                if ($target) {
+                    $tLower = array_map('strtolower', $target);
+                    $setCols = array_values(array_filter($cols, static fn(string $c): bool => !in_array(strtolower($c), $tLower, true)));
+                    $targetSql = implode(',', array_map(static fn(string $c): string => '"' . $c . '"', $target));
+                    if ($setCols) {
+                        $sets = implode(', ', array_map(
+                            static fn(string $c): string => '"' . $c . '"=EXCLUDED."' . $c . '"', $setCols));
+                        $out .= ' ON CONFLICT (' . $targetSql . ') DO UPDATE SET ' . $sets;
+                    } else {
+                        $out .= ' ON CONFLICT (' . $targetSql . ') DO NOTHING';
+                    }
                 } else {
+                    error_log('[PgsqlCompat] REPLACE 目标表无可判定约束，退化为 DO NOTHING: ' . $table);
                     $out .= ' ON CONFLICT DO NOTHING';
                 }
             }
         }
         return $out;
+    }
+
+    /** 冲突目标缓存：表名 => 列数组 */
+    private ?array $conflictCache = null;
+
+    /**
+     * 取 ON CONFLICT 的目标列：优先主键，其次第一个唯一索引。
+     * 用 to_regclass(?) 绑定，避开 schema/引号拼接问题；查不到返回 []（调用方退化为 DO NOTHING）。
+     */
+    private function conflictColumns(string $table): array
+    {
+        $key = strtolower($table);
+        if ($this->conflictCache === null) { $this->conflictCache = []; }
+        if (array_key_exists($key, $this->conflictCache)) { return $this->conflictCache[$key]; }
+
+        $cols = [];
+        try {
+            $st = parent::prepare("
+                select a.attname
+                from pg_index i
+                join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+                where i.indrelid = to_regclass(?) and i.indisprimary
+            ");
+            $st->execute([$table]);
+            $cols = array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN));
+
+            if (!$cols) {
+                $st = parent::prepare("
+                    select i.indexrelid, a.attname
+                    from pg_index i
+                    join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey)
+                    where i.indrelid = to_regclass(?) and i.indisunique
+                    order by i.indexrelid, a.attnum
+                ");
+                $st->execute([$table]);
+                $idx = null;
+                foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                    if ($idx === null) { $idx = $r['indexrelid']; }
+                    if ($r['indexrelid'] !== $idx) { break; }
+                    $cols[] = (string) $r['attname'];
+                }
+            }
+        } catch (Throwable $e) {
+            $cols = [];
+        }
+        return $this->conflictCache[$key] = $cols;
     }
 
     /** 代码段内的等价替换（此处绝不会碰到字符串字面量） */

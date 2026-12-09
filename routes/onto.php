@@ -177,6 +177,15 @@ if (str_starts_with($path, '/api/onto') || str_starts_with($path, '/api/master')
     /* 🔌 T4 MCP（JSON-RPC over HTTP；词元或会话均可） */
     if ($path === '/api/mcp' && $method === 'POST') {
         require_once __DIR__ . '/../core/TermCatalogService.php';
+        require_once __DIR__ . '/../core/RateGateService.php';
+        /* 🚦 只读限流（2026-12-03）：外部 Agent 打 MCP 最无节制，先在读侧拒（默认 60 次/分钟/主体）。
+           主语优先取会话用户，无会话则按 IP；配额走 sys_config（rate:read:mcp）。 */
+        $actor = trim((string) $meName);
+        if ($actor === '') { $actor = (string) ($_SERVER['REMOTE_ADDR'] ?? 'anon'); }
+        if ($gate = RateGateService::guard('mcp', ['username' => $actor], RateGateService::limitFor('read', 'mcp', 60))) {
+            http_response_code(429);
+            json_out($gate);
+        }
         json_out(TermCatalogService::mcp($d, $meName));
     }
     /* 🧩 P0-② 证据链（2026-11-30）：文档→实体抽取 → 人工裁决 → 入图

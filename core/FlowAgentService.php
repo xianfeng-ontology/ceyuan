@@ -36,6 +36,23 @@ class FlowAgentService
         $issues = [];
         $mode = (string) ($node['agent_mode'] ?? 'suggest'); // suggest 建议提交 / auto 自动提交
 
+        /* 🛑 第3件（2026-12-03）：停止开关——命中即**不调用 LLM**，直接转人工（fail-safe）
+           作用域：global（总闸）/ agent:<code> / node:<id>；任一命中即停。
+           判据：开关打开后，流程走到该节点必须是 agent_pending（人工），且 comment 写明"已停止"。 */
+        try {
+            require_once __DIR__ . '/KillSwitchService.php';
+            $hit = KillSwitchService::hit(null, (int) ($node['id'] ?? 0));
+            if ($hit) {
+                $why = (string) ($hit['reason'] ?? '');
+                $comment = '🛑 已停止（' . $hit['scope'] . ($hit['ref'] !== '' ? ':' . $hit['ref'] : '') . '）'
+                    . ($why !== '' ? '：' . $why : '') . ' —— 本次不做 AI 核验，直接转人工';
+                return ['ok' => true, 'level' => 'yellow', 'checks' => [['name' => '停止开关', 'ok' => false, 'detail' => $comment]],
+                    'fills' => [], 'comment' => $comment, 'need_human' => true, 'filled_data' => $bizData,
+                    'actor' => 'agent', 'triggered_by' => '', 'human_owner' => (string) ($node['human_owner'] ?? ''),
+                    'stopped' => true];
+            }
+        } catch (Throwable $e) { error_log('[KILL] 开关检查失败：' . $e->getMessage()); }
+
         /* ─── 0. 🧑‍💼 P0-3 A-② + P0-5 A-②（2026-10-16）：解析绑定（role_key='agent:<code>[@<engine]'）
                本地员工=本地 agent_defs+本地知识域检索；跨引擎员工=EngineAuth 签名直调对侧 /api/agent/run；
                员工不可用/不可达 ⇒ 降级通用核验并留痕。 */
@@ -49,7 +66,8 @@ class FlowAgentService
             $boundCode = $bind['code'];
             $boundEngine = $bind['engine'];
             if ($bind['local']) {
-                $stA = $pdo->prepare('SELECT code,name,domain,role,prompt,knowledge_domain FROM agent_defs WHERE code=? AND enabled=1');
+                require_once __DIR__ . '/AgentCatalogService.php';
+                $stA = $pdo->prepare('SELECT code,name,domain,role,prompt,knowledge_domain FROM agent_defs WHERE code=? AND ' . AgentCatalogService::runnableSql());
                 $stA->execute([$boundCode]);
                 $boundAgent = $stA->fetch(PDO::FETCH_ASSOC) ?: null;
             } else {

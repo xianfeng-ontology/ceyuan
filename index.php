@@ -244,6 +244,9 @@ require __DIR__ . '/routes/alert_loop.php';   /* 🔔 灵萃最小闭环：预�
 require __DIR__ . '/routes/ref_read.php';   /* 📖 G1：跨引擎只读引用（表名白名单、只读、签名/会话鉴权） */
 require __DIR__ . '/routes/ref_write.php';  /* ✍️ G1：跨引擎写入（表/列白名单、insert/update、幂等、审计） */
 require __DIR__ . '/routes/task.php';       /* 🧩 P0：任务域（task/artifact/confirm + 幂等键，客户端平台第一刀） */
+require __DIR__ . '/routes/policy.php';     /* 🔒 第2件：动作二维四象限（能否自动验证 × 能否恢复） */
+require __DIR__ . '/routes/undo.php';       /* ↩️ 第3件：单动作回退 + 停止开关 */
+require __DIR__ . '/routes/acl.php';        /* 🔐 第4件：AI 取数权限交集（ACL + 代问交集） */
 require __DIR__ . '/routes/onto.php';   /* 🧭 战略复盘四 K1-K5：本体动作/关系/复用/校验/指标（2026-10-24） */
 require __DIR__ . '/routes/evolve.php';
 require __DIR__ . '/routes/ai_gateway.php';

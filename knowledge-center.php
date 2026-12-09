@@ -38,8 +38,10 @@ $rowParams = $rowWhere[1];
 $st = $pdo->prepare("SELECT id, data_json, created_by, created_at FROM generic_records WHERE entity='kb_entry'" . $rowSql . " ORDER BY id DESC LIMIT 300");
 $st->execute($rowParams);
 $kbList = [];
+require_once __DIR__ . '/core/mask-inc.php';
 foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
     $d = json_decode((string) $r['data_json'], true) ?: [];
+    $d = mask_row('kb_entry', $d);   /* 🔐 涉密字段按权限遮蔽（2026-12-03） */
     $kbList[] = [
         'id' => (int) $r['id'], 'code' => (string) ($d['code'] ?? ''), 'title' => (string) ($d['title'] ?? ''),
         'type' => (string) ($d['type'] ?? ''), 'category_name' => (string) ($d['category_name'] ?? ''),

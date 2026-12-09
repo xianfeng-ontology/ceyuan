@@ -28,18 +28,48 @@ final class EvidenceService
         return trim($s);
     }
 
-    /** 关键词检索（trigram FTS；失败降级 LIKE） */
-    public static function search(string $q, int $limit = 10): array
+    /** 关键词检索（trigram FTS；失败降级 LIKE）
+     *  🔒 第4件（2026-12-03）：带**权限交集**过滤——不传 asker 时按"未鉴权"处理（只回 public）。
+     */
+    public static function search(string $q, int $limit = 10, ?string $asker = null, ?string $onBehalf = null): array
     {
         $limit = max(1, min(50, $limit));
         $q = trim($q);
         if ($q === '') return ['ok' => false, 'error' => 'q 必填', 'rows' => []];
+        /* 作用域先解析：deny 直接返回（不查库，避免"查了再拦"的时序泄漏） */
+        require_once __DIR__ . '/AiScopeService.php';
+        $scope = AiScopeService::resolve((string)$asker, $onBehalf);
+        if (empty($scope['allow'])) {
+            return ['ok' => false, 'code' => 'SCOPE_DENIED', 'error' => $scope['reason'], 'scope' => $scope, 'rows' => []];
+        }
         $pdo = self::pdo();
         $rows = [];
-        $mode = 'fts';
+        $isPg = (strtolower((string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME)) === 'pgsql');
+        $mode = $isPg ? 'trgm' : 'fts';
         try {
+            if ($isPg) {
+                /* PG 原生路径（2026-12-08）：pg_trgm 三元组，与 SQLite trigram 语义对齐。
+                   有扩展 ⇒ similarity() 排序（相关度优先）；无扩展 ⇒ ILIKE + chunk_id 顺序。
+                   注：中文无法用 tsvector 分词，trigram 是这里唯一正确的选择。 */
+                $hasTrgm = false;
+                try {
+                    $hasTrgm = (int) $pdo->query("SELECT COUNT(*) FROM pg_extension WHERE extname='pg_trgm'")->fetchColumn() > 0;
+                } catch (Throwable $e) { $hasTrgm = false; }
+                $sql = "SELECT c.chunk_id, c.doc_id, c.seq, c.text, c.section, c.char_start, c.char_end,
+                               d.title, d.source
+                        FROM kb_chunk c LEFT JOIN kb_docs d ON d.id = c.doc_id
+                        WHERE c.text ILIKE ?"
+                     . ($hasTrgm ? " ORDER BY similarity(c.text, ?) DESC" : " ORDER BY c.chunk_id")
+                     . " LIMIT " . $limit;
+                $st = $pdo->prepare($sql);
+                $st->execute($hasTrgm ? ['%' . $q . '%', $q] : ['%' . $q . '%']);
+                $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+                if (!$hasTrgm) { $mode = 'like'; }
+            } else {
             $hasFts = (int)$pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE name='kb_chunk_fts'")->fetchColumn() > 0;
-            if (!$hasFts) throw new RuntimeException('no fts');
+            /* trigram 分词器最少要 3 个字符：1–2 字查询（如「食品」「标准」）MATCH 恒为 0，
+               实测「食品」MATCH=0 / LIKE=8 ⇒ 必须直接走 LIKE 回退，否则是静默空结果。 */
+            if (!$hasFts || mb_strlen($q) < 3) throw new RuntimeException('no fts');
             /* trigram 需要 >=3 字符；短语用双引号包裹 */
             $m = (mb_strlen($q) >= 3) ? '"' . str_replace('"', '', $q) . '"' : $q;
             $st = $pdo->prepare("SELECT c.chunk_id, c.doc_id, c.seq, c.text, c.section, c.char_start, c.char_end,
@@ -51,6 +81,7 @@ final class EvidenceService
                                  ORDER BY rank LIMIT " . $limit);
             $st->execute([$m]);
             $rows = $st->fetchAll(PDO::FETCH_ASSOC);
+            }
         } catch (Throwable $e) {
             $mode = 'like';
             $st = $pdo->prepare("SELECT c.chunk_id, c.doc_id, c.seq, c.text, c.section, c.char_start, c.char_end,
@@ -60,7 +91,12 @@ final class EvidenceService
             $st->execute(['%' . $q . '%']);
             $rows = $st->fetchAll(PDO::FETCH_ASSOC);
         }
-        return ['ok' => true, 'mode' => $mode, 'count' => count($rows), 'rows' => $rows];
+        /* 🔒 权限过滤：按 ACL 逐条判定，被拦的记原因（可解释） */
+        $f = AiScopeService::filterDocs($rows, $scope);
+        $out = $f['rows'];
+        return ['ok' => true, 'mode' => $mode, 'count' => count($out), 'rows' => $out,
+                'scope' => ['mode' => $scope['mode'], 'reason' => $scope['reason'], 'apps' => $scope['apps']],
+                'blocked' => $f['blocked'], 'blocked_count' => count($f['blocked'])];
     }
 
     /** 挂锚点：quote 必须逐字出现在块中（否则拒绝） */

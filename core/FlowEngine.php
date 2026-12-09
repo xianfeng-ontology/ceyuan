@@ -55,6 +55,30 @@ class FlowEngine
         return $forms ? (string) $forms[0]['code'] : '';
     }
 
+    /**
+     * 自动审批总闸（2026-12-03 第2件）：**两道闸串联，任一道否决即不自动**
+     *   闸1 统计闸 FlowAutoApproveService::isAutoAllowed —— 白名单 + 样本量 + 一致率 + 熔断
+     *   闸2 四象限闸 ActionPolicyService::assess('action','flow_auto_approve') —— 可验证 × 可恢复
+     * 判据：policy.allow_auto=false（左下/右下/未评估）⇒ allowed=false + reason=policy_denied
+     * 证伪：把 flow_auto_approve 改成 V=0 R=0 后，仍出现"AI自动审批"落库 ⇒ 本闸失效
+     */
+    public static function canAutoApprove(int $nodeId, string $level): array
+    {
+        require_once __DIR__ . '/FlowAutoApproveService.php';
+        $q = FlowAutoApproveService::isAutoAllowed($nodeId, $level);
+        if (empty($q['allowed'])) { return $q; }            // 闸1 未过 ⇒ 直接人工（不再看象限）
+        require_once __DIR__ . '/ActionPolicyService.php';
+        $pol = ActionPolicyService::assess('action', 'flow_auto_approve');
+        $q['policy'] = $pol;
+        if (empty($pol['allow_auto'])) {
+            $q['allowed'] = false;
+            $q['reason'] = 'policy_denied';
+            $q['detail'] = '四象限否决：' . $pol['quadrant']
+                . ($pol['assessed'] ? '' : '（未评估，按右下处理）') . ' ⇒ 需人工授权';
+        }
+        return $q;
+    }
+
     /** 加载流程定义（nodes+edges），旧线性自动补链式边 */
     public static function load(int $flowId): array
     {
@@ -599,10 +623,10 @@ class FlowEngine
                 $autoQual = null;
                 if (!empty($ag['need_human']) && ($ag['level'] ?? '') !== 'red') {
                     try {
-                        require_once __DIR__ . '/FlowAutoApproveService.php';
-                        $autoQual = FlowAutoApproveService::isAutoAllowed((int) ($nxt['id'] ?? 0), (string) $ag['level']);
+                        /* 🔒 2026-12-03 第2件：两道闸合一（统计闸 + 四象限闸），见 canAutoApprove() */
+                        $autoQual = self::canAutoApprove((int) ($nxt['id'] ?? 0), (string) $ag['level']);
                         if (!empty($autoQual['allowed'])) {
-                            $ag['need_human'] = false;               // 有条件放权：AI 决策自动通过
+                            $ag['need_human'] = false;               // 两道闸都过：AI 决策自动通过
                             $ag['auto_approved'] = true;
                         }
                     } catch (Throwable $e) { $autoQual = null; }     // 闸门异常 ⇒ 维持人工

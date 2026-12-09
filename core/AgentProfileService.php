@@ -91,7 +91,9 @@ class AgentProfileService
         }
         try {
             $pdo = new PDO('sqlite:file:D:/wnmp/WWW/zhiwei/data/zhiwei.db?mode=ro');
-            return $pdo->query("SELECT code,name,icon,domain,role,knowledge_domain FROM agent_defs WHERE enabled=1 ORDER BY domain,id")->fetchAll(PDO::FETCH_ASSOC);
+            /* 🗂 2026-12-09：只列可运行 Agent（enabled=1 且未弃用）；跨库同一定义 */
+            require_once __DIR__ . '/AgentCatalogService.php';
+            return $pdo->query("SELECT code,name,icon,domain,role,knowledge_domain FROM agent_defs WHERE " . AgentCatalogService::runnableSql() . " ORDER BY domain,id")->fetchAll(PDO::FETCH_ASSOC);
         } catch (Throwable $e) { return []; }
     }
 

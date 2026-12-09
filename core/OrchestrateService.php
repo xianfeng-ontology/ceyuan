@@ -130,12 +130,16 @@ class OrchestrateService
             while (true) {
                 $cTry = $c;
                 if ($prior) {
-                    $ctxParts = [];
-                    foreach ($prior as $p) {
-                        $ctxParts[] = '卡' . (int) $p['seq'] . '（' . $p['agent_code'] . '）回传：' . mb_substr(trim((string) $p['answer']), 0, 3000);
-                    }
-                    $cTry['task'] .= "\n\n【前序卡真实回传（只读上下文）】\n" . implode("\n", $ctxParts)
-                        . "\n请基于以上真实回传继续；若信息不足必须明确说明，不得臆造。";
+                    $cTry['task'] .= "\n\n" . self::priorContext($prior)
+                        . "\n请基于以上真实回传继续；**已有失败的做法不要重复**；若信息不足必须明确说明，不得臆造。";
+                }
+                /* 🧠 2026-12-09：重试时把上一轮失败原因喂回去（而非原样重跑同一 prompt —— 那只是抽奖） */
+                if ($attempts) {
+                    $lastA = $attempts[count($attempts) - 1];
+                    $issLast = (array) ($lastA['issues'] ?? []);
+                    $cTry['task'] .= "\n\n【你上一次尝试未通过校验（第 " . (int) ($lastA['attempt'] ?? 0) . " 次）】"
+                        . ($issLast ? ('问题：' . mb_substr(implode('；', $issLast), 0, 600)) : '输出为空或不合格')
+                        . "\n请针对上述问题修正后重新作答，不要重复上次的做法。";
                 }
                 $tCard = microtime(true);
                 $r = self::runCard($cTry, $user);
@@ -154,6 +158,7 @@ class OrchestrateService
                     $r['attempts'] = $attempts;
                     if (empty($r['ok'])) { $r['validation'] = $v; }
                     $results[] = $r;
+                    $prior[] = $r;   /* 🧠 2026-12-09：失败卡也进上下文（供 resume 时后继卡看见"这条栽过"） */
                     $failed = $c;
                     $failedSeq = $seq;
                     break;
@@ -238,6 +243,33 @@ class OrchestrateService
             'chain_ms' => $chainMs, 'answer_digest' => $answerDigest, 'deliverable' => $deliverable, 'retry_count' => $retryTotal, 'last_seq' => $failedSeq];
     }
 
+    /**
+     * 🧠 前序卡上下文拼装（2026-12-09「Mask, Don't Remove」落地）
+     * 依据：阿里云 Aivis 经验（外部文章已核实适用）——**不要删除模型的完整探索历史**，
+     *   连未被采纳的错误尝试也要保留，否则模型会"学"到自己没做就得出答案，继续编。
+     * 本方法把成功卡与失败卡一并渲染：成功给答案摘要，失败给 fail_class + 校验问题 + "勿重复"。
+     * 独立成方法的原因：可被探针直接验证（不需要真跑 LLM）。
+     */
+    public static function priorContext(array $prior): string
+    {
+        $parts = [];
+        foreach ($prior as $p) {
+            if (!is_array($p)) { continue; }
+            $seqP = (int) ($p['seq'] ?? 0);
+            $agP = (string) ($p['agent_code'] ?? '');
+            if (!empty($p['ok'])) {
+                $parts[] = '卡' . $seqP . '（' . $agP . '）回传：' . mb_substr(trim((string) ($p['answer'] ?? '')), 0, 3000);
+                continue;
+            }
+            $issP = (array) (($p['validation']['issues'] ?? []) ?: []);
+            $parts[] = '卡' . $seqP . '（' . $agP . '）**已尝试且失败**[' . (string) ($p['fail_class'] ?? 'unknown') . ']：'
+                . mb_substr(trim((string) ($p['error'] ?? '')), 0, 400)
+                . ($issP ? ('；校验未过：' . mb_substr(implode('；', $issP), 0, 400)) : '')
+                . ' —— 不要重复同样做法';
+        }
+        return "【前序卡真实回传（只读上下文，含失败尝试）】\n" . implode("\n", $parts);
+    }
+
     /** 🔁 断点续做（纠偏H）：paused 任务从失败卡续跑；已完成卡结果作为 prior 上下文 */
     public static function resumeTask(int $id, string $user): array
     {
@@ -248,8 +280,10 @@ class OrchestrateService
         if ($t['status'] !== 'paused') { return ['ok' => false, 'error' => '仅 paused 任务可续做（当前 ' . $t['status'] . '）']; }
         $cards = json_decode((string) $t['cards_json'], true) ?: [];
         $prev = json_decode((string) $t['result_json'], true) ?: [];
+        /* 🧠 2026-12-09：续做时**成功与失败的卡都带进上下文**（失败卡标 fail_class + 校验问题），
+           原实现只挑 ok 的 —— 正是"把错误尝试删掉"的病灶。 */
         $prior = [];
-        foreach ($prev as $r) { if (!empty($r['ok'])) { $prior[] = $r; } }
+        foreach ($prev as $r) { if (is_array($r) && isset($r['seq'])) { $prior[] = $r; } }
         $startSeq = (int) ($t['last_seq'] ?? 0);
         $pdo->prepare("UPDATE agent_tasks SET status='running', resumed_count=resumed_count+1 WHERE id=?")->execute([$id]);
         $res = self::runChain($id, $t, $cards, $user, $startSeq, $prior);

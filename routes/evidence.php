@@ -14,7 +14,9 @@ require_once __DIR__ . '/../core/EvidenceService.php';
 if ($path === '/api/evidence/search' && $method === 'GET') {
     $me = currentUser();
     if (!$me) { json_out(['ok' => false, 'error' => ['code' => 'NOAUTH']]); }
-    json_out(EvidenceService::search((string)($_GET['q'] ?? ''), (int)($_GET['limit'] ?? 10)));
+    /* 🔒 第4件：以**会话用户**为提问者，可选 on_behalf_of（代问）⇒ 取交集 */
+    json_out(EvidenceService::search((string)($_GET['q'] ?? ''), (int)($_GET['limit'] ?? 10),
+        (string)($me['username'] ?? ''), isset($_GET['on_behalf_of']) ? (string)$_GET['on_behalf_of'] : null));
 }
 
 if ($path === '/api/evidence/anchor' && $method === 'POST') {

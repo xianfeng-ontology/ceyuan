@@ -57,7 +57,7 @@ if ($path === '/api/sysconfig' && $method === 'GET') {
     $groups['ai_engine'] = ['title' => ($catalogs['ai_engine'] ?? ''), 'items' => [
         ['key' => 'ai_engine_driver', 'value' => Config::get('ai_engine_driver', 'openai_compat'), 'type' => 'select', 'label' => 'AI 驱动', 'options' => 'openai_compat,simulated'],
         ['key' => 'ai_engine_base_url', 'value' => Config::get('ai_engine_base_url', 'http://127.0.0.1:8080/api/ai-gateway/v1'), 'type' => 'string', 'label' => 'AI 网关地址（模型池）', 'options' => null],
-        ['key' => 'ai_engine_api_key', 'value' => Config::get('ai_engine_api_key', ''), 'type' => 'password', 'label' => 'AI 网关密钥', 'options' => null],
+        ['key' => 'ai_engine_api_key', 'value' => Config::get('ai_engine_api_key', 'xianfeng-sso-2026-0813'), 'type' => 'password', 'label' => 'AI 网关密钥', 'options' => null],
         ['key' => 'ai_engine_model_chat', 'value' => Config::get('ai_engine_model_chat', 'auto'), 'type' => 'string', 'label' => '对话模型（auto=智能路由）', 'options' => null],
         ['key' => 'ai_engine_model_vision', 'value' => Config::get('ai_engine_model_vision', 'auto'), 'type' => 'string', 'label' => '视觉模型（auto=智能路由）', 'options' => null],
         ['key' => 'ai_engine_model_embedding', 'value' => Config::get('ai_engine_model_embedding', 'auto'), 'type' => 'string', 'label' => '向量模型（auto=智能路由）', 'options' => null],
@@ -132,7 +132,7 @@ if ($path === '/api/sysconfig' && $method === 'POST') {
             // 统一配置下发：保存 ai_engine_* 后同步智味 /api/v1/ai-config
         if (str_starts_with($key, 'ai_engine_') && $key !== 'ai_engine_sync') {
             $engCfg = is_file(__DIR__ . '/../config/engines.php') ? (require __DIR__ . '/../config/engines.php') : [];
-            $secret = $engCfg['secret'] ?? '';
+            $secret = $engCfg['secret'] ?? 'xianfeng-sso-2026-0813';
             $d = [
                 'driver' => Config::get('ai_engine_driver', 'openai_compat'),
                 'base_url' => Config::get('ai_engine_base_url', 'http://127.0.0.1:8080/api/ai-gateway/v1'),

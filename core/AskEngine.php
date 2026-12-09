@@ -173,6 +173,11 @@ class AskEngine
             'columns' => $cols, 'headers' => $heads,
             'rows' => $r['rows'], 'total' => $r['total'], 'truncated' => $r['truncated'],
             'latency_ms' => $r['latency_ms'],
+            /* 🚦 0 行三态透传（2026-12-09）：data / empty / error 必须区分，别把 0 行说成"暂无数据" */
+            'row_state' => (string) ($r['row_state'] ?? ($r['rows'] ? 'data' : 'empty')),
+            'empty_hint' => (string) ($r['empty_hint'] ?? ''),
+            /* 🆕 2026-12-03：带出实体名，供读链路做字段脱敏投影（FieldMaskService 按 entity 查 mask 规则） */
+            'entity' => (string) ($def['entity'] ?? ''),
             'hint' => $def['desc'] ?? '',
         ];
     }

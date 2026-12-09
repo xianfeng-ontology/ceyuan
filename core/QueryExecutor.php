@@ -110,13 +110,23 @@ class QueryExecutor
             $total = count($rows);
             $truncated = $total > $maxRows;
             $rows = array_slice($rows, 0, $maxRows);
+            /* 🚦 0 行三态（2026-12-09 · 外部《Auto Ontology》第 5.2 条）：
+               「查不出数据必须是一个错误，而不是一个空结果」——0 行既可能是真没数据，
+               也可能是术语/字段映射错了。故显式给 row_state + 双可能提示，禁止只回「暂无数据」。 */
+            $rowState = $total > 0 ? 'data' : 'empty';
             return [
                 'ok' => true, 'rows' => $rows, 'total' => $total, 'truncated' => $truncated,
+                'row_state' => $rowState,
+                'empty_hint' => $rowState === 'empty'
+                    ? '查询成功但 0 行：可能确无符合条件的记录，也可能口径/字段映射有误 —— 请核对术语与条件后再下结论'
+                    : '',
                 'latency_ms' => (int) round((microtime(true) - $t0) * 1000),
             ];
         } catch (Throwable $e) {
             return [
                 'ok' => false, 'rows' => [], 'total' => 0, 'truncated' => false,
+                'row_state' => 'error',   /* 执行失败 ≠ 0 行：映射错/SQL 错必须报错，不返回"暂无数据" */
+                'empty_hint' => '', 'sql_state' => 'failed',
                 'latency_ms' => (int) round((microtime(true) - $t0) * 1000),
                 'error' => $e->getMessage(),
             ];

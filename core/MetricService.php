@@ -21,6 +21,15 @@ class MetricService
                 'name' => $m['name'] ?? '', 'metriccode' => $m['metriccode'] ?? '', 'definition' => $m['definition'] ?? '',
                 'formula' => $m['formula'] ?? '', 'timebasis' => $m['timebasis'] ?? '', 'datasource' => $m['datasource'] ?? '',
                 'dependencies' => $m['dependencies'] ?? '', 'status' => $m['status'] ?? '',
+                /* 🆕 2026-12-03 口径版本三元（补丁①）：AI 答复必须能回指「哪一版口径」 */
+                'version' => (int) ($m['version'] ?? 1),
+                'owner_dept' => (string) ($m['owner_dept'] ?? ''),
+                'effective_from' => (string) ($m['effective_from'] ?? ''),
+                /* 🆕 2026-12-03 人工核对留痕（补丁③）：未核对 = 未核对，不假装 */
+                'verified' => trim((string) ($m['verified_by'] ?? '')) !== '',
+                'verified_by' => (string) ($m['verified_by'] ?? ''),
+                'verified_at' => (string) ($m['verified_at'] ?? ''),
+                'verified_against' => (string) ($m['verified_against'] ?? ''),
                 'computable' => self::parse($m['formula'] ?? '')['ok'],
             ];
         }
@@ -31,6 +40,109 @@ class MetricService
     {
         foreach (self::list() as $m) { if ($m['metriccode'] === $code) { return $m; } }
         return null;
+    }
+
+    /**
+     * 口径改版（补丁①·2026-12-03）：**旧版先归档，再升版**，禁止原地覆盖。
+     * 归档落 generic_records(entity=metric_defs_hist)，零 DDL，旧版随时可查（可追溯）。
+     * @param array $patch 只改传入的键（其余沿用旧值），version 由本方法自增
+     * @return array {ok, metriccode, from_version, to_version}
+     */
+    public static function supersede(string $code, array $patch, string $note = '', string $user = ''): array
+    {
+        $pdo = Database::pdo();
+        $st = $pdo->prepare("SELECT id, data_json FROM generic_records WHERE entity='metric_defs'");
+        $st->execute();
+        $hit = null;
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $d = json_decode((string) $r['data_json'], true) ?: [];
+            if ((string) ($d['metriccode'] ?? '') === $code) { $hit = ['id' => (int) $r['id'], 'data' => $d]; break; }
+        }
+        if ($hit === null) { return ['ok' => false, 'error' => '指标不存在：' . $code]; }
+        $old = $hit['data'];
+        $fromV = (int) ($old['version'] ?? 1);
+
+        /* ① 归档旧版（含归档时点，便于 as-of 查询） */
+        require_once __DIR__ . '/Database.php';
+        try {
+            $arch = ['metriccode' => $code, 'version' => $fromV, 'archived_at' => date('Y-m-d H:i:s'),
+                'archived_by' => $user, 'note' => $note, 'snapshot' => $old];
+            $pdo->prepare("INSERT INTO generic_records (entity, data_json, created_by, created_at, updated_at) VALUES ('metric_defs_hist', ?, ?, ?, ?)")
+                ->execute([json_encode($arch, JSON_UNESCAPED_UNICODE), $user, date('Y-m-d H:i:s'), date('Y-m-d H:i:s')]);
+        } catch (Throwable $e) {
+            return ['ok' => false, 'error' => '旧版归档失败，已中止升版（不允许覆盖丢史）：' . $e->getMessage()];
+        }
+
+        /* ② 升版：只改传入键；version +1；生效日期默认今天 */
+        $new = array_merge($old, $patch);
+        $new['version'] = $fromV + 1;
+        if (!isset($patch['effective_from']) || trim((string) $patch['effective_from']) === '') {
+            $new['effective_from'] = date('Y-m-d');
+        }
+        $pdo->prepare("UPDATE generic_records SET data_json=?, updated_at=? WHERE id=?")
+            ->execute([json_encode($new, JSON_UNESCAPED_UNICODE), date('Y-m-d H:i:s'), $hit['id']]);
+        return ['ok' => true, 'metriccode' => $code, 'from_version' => $fromV, 'to_version' => $new['version'],
+            'effective_from' => $new['effective_from'], 'archived' => true];
+    }
+
+    /** 某指标的历史版本（含当前版）——供"AI 引用旧口径"追溯 */
+    public static function history(string $code): array
+    {
+        $pdo = Database::pdo();
+        $out = [];
+        $st = $pdo->prepare("SELECT data_json FROM generic_records WHERE entity='metric_defs_hist' ORDER BY id DESC");
+        $st->execute();
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $j) {
+            $a = json_decode((string) $j, true) ?: [];
+            if ((string) ($a['metriccode'] ?? '') === $code) {
+                $out[] = ['version' => (int) ($a['version'] ?? 0), 'archived_at' => $a['archived_at'] ?? '',
+                    'archived_by' => $a['archived_by'] ?? '', 'note' => $a['note'] ?? '',
+                    'formula' => (string) ($a['snapshot']['formula'] ?? '')];
+            }
+        }
+        $cur = self::get($code);
+        if ($cur) { $out[] = ['version' => $cur['version'], 'archived_at' => '', 'archived_by' => '', 'note' => '当前生效版', 'formula' => (string) $cur['formula']]; }
+        return $out;
+    }
+
+    /**
+     * 人工核对留痕（补丁③·2026-12-03）：记录"谁、哪天、拿什么"核过口径。
+     * 只允许由人工调用（业务侧表单或显式接口），**AI 不得自证**。
+     * @param string $against 核对依据（如"系统前台 2026-11 销售报表合计 37,000"）
+     */
+    public static function verify(string $code, string $against, string $user): array
+    {
+        $against = trim($against);
+        $user = trim($user);
+        if ($against === '') { return ['ok' => false, 'error' => '核对依据必填（拿什么和系统前台/单据对上的？）']; }
+        if ($user === '' || str_starts_with($user, 'agent:')) { return ['ok' => false, 'error' => '核对人必须是真实用户；AI/Agent 不得自证口径']; }
+        $pdo = Database::pdo();
+        $st = $pdo->prepare("SELECT id, data_json FROM generic_records WHERE entity='metric_defs'");
+        $st->execute();
+        $hit = null;
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $d = json_decode((string) $r['data_json'], true) ?: [];
+            if ((string) ($d['metriccode'] ?? '') === $code) { $hit = ['id' => (int) $r['id'], 'data' => $d]; break; }
+        }
+        if ($hit === null) { return ['ok' => false, 'error' => '指标不存在：' . $code]; }
+        $d = $hit['data'];
+        $d['verified_by'] = $user;
+        $d['verified_at'] = date('Y-m-d');
+        $d['verified_against'] = $against;
+        $pdo->prepare("UPDATE generic_records SET data_json=?, updated_at=? WHERE id=?")
+            ->execute([json_encode($d, JSON_UNESCAPED_UNICODE), date('Y-m-d H:i:s'), $hit['id']]);
+        return ['ok' => true, 'metriccode' => $code, 'verified_by' => $user, 'verified_at' => $d['verified_at'],
+            'version' => (int) ($d['version'] ?? 1)];
+    }
+
+    /** 未核对口径清单（AI 答复披露用 / 合规自查用） */
+    public static function unverified(): array
+    {
+        $out = [];
+        foreach (self::list() as $m) {
+            if (empty($m['verified'])) { $out[] = ['metriccode' => $m['metriccode'], 'name' => $m['name'], 'version' => $m['version']]; }
+        }
+        return $out;
     }
 
     /** 解析公式：只支持 SUM(entity.field [WHERE cond]) / COUNT(entity [WHERE cond])，cond 支持 field=值 / field!=值 / field IN(a,b) */
@@ -86,6 +198,13 @@ class MetricService
         return ['ok' => true, 'metriccode' => $code, 'name' => $m['name'], 'agg' => $p['agg'],
             'value' => $p['agg'] === 'SUM' ? round($sum, 2) : $rows, 'rows' => $rows,
             'formula' => $m['formula'], 'definition' => $m['definition'], 'timebasis' => $m['timebasis'],
+            /* 口径版本随结果一起返回：AI 把数字交出去时必须能说清「按哪一版口径算的」 */
+            'version' => (int) ($m['version'] ?? 1), 'owner_dept' => (string) ($m['owner_dept'] ?? ''),
+            'effective_from' => (string) ($m['effective_from'] ?? ''),
+            'verified' => !empty($m['verified']),
+            'verified_note' => !empty($m['verified'])
+                ? ('口径已人工核对（' . $m['verified_by'] . ' · ' . $m['verified_at'] . '）')
+                : '⚠ 该口径尚未经人工核对，请勿直接用于对外结论',
             'computed_at' => date('Y-m-d H:i:s')];
     }
 }

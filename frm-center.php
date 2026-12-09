@@ -62,8 +62,10 @@ $recs = []; $stat = ['total' => 0, 'published' => 0, 'draft' => 0, 'audit' => 0]
 if ($unlocked) {
     $st = $pdo->prepare('SELECT id, data_json, created_by, created_at FROM generic_records WHERE entity="frm_master" ORDER BY id DESC LIMIT 200');
     $st->execute();
+    require_once __DIR__ . '/core/mask-inc.php';
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
         $d = json_decode((string) $r['data_json'], true) ?: [];
+        $d = mask_row('frm_master', $d);   /* 🔐 涉密字段按权限遮蔽（2026-12-03） */
         $recs[] = ['id' => $r['id'], 'code' => (string) ($d['code'] ?? ''), 'name' => (string) ($d['name'] ?? ''), 'type' => (string) ($d['formula_type'] ?? ''),
             'version' => (string) ($d['version'] ?? ''), 'status' => (string) ($d['status'] ?? ''), 'rel_product' => (string) ($d['rel_product'] ?? ''),
             'by' => (string) $r['created_by'], 'at' => (string) $r['created_at']];

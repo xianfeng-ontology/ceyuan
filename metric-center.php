@@ -9,8 +9,10 @@ if (!$user) { header('Location: /login'); exit; }
 $pdo = Database::pdo();
 function jep(?string $s): string { return htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8'); }
 $rows = [];
+require_once __DIR__ . '/core/mask-inc.php';
 foreach ($pdo->query('SELECT id, data_json FROM generic_records WHERE entity=\'metric_defs\'')->fetchAll(PDO::FETCH_ASSOC) as $r) {
     $d = json_decode((string) $r['data_json'], true) ?: [];
+    $d = mask_row('metric_defs', $d);   /* 🔐 涉密字段按权限遮蔽（2026-12-03） */
     $rows[] = [
         'id' => (int) $r['id'],
         'metriccode' => (string) ($d['metriccode'] ?? ''),
