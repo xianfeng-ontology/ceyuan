@@ -12,8 +12,10 @@ function jep(?string $s): string { return htmlspecialchars((string) $s, ENT_QUOT
 $st = $pdo->prepare('SELECT id, data_json, created_at FROM generic_records WHERE entity=? ORDER BY id DESC LIMIT 300');
 $st->execute(['insp_master']);
 $rows = [];
+require_once __DIR__ . '/core/mask-inc.php';
 foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
     $d = json_decode((string) $r['data_json'], true) ?: [];
+    $d = mask_row('insp_master', $d);   /* 🔐 涉密字段按权限遮蔽（2026-12-03） */
     $rows[] = [
         'id' => (int) $r['id'],
         'code' => (string) ($d['code'] ?? ''),

@@ -155,6 +155,23 @@ class OntoService
         $st = $pdo->prepare('SELECT * FROM meta_action WHERE id=? AND enabled=1'); $st->execute([$actionId]);
         $a = $st->fetch(PDO::FETCH_ASSOC);
         if (!$a) { return ['ok' => false, 'error' => '动作不存在或已停用']; }
+        /* 🆕 2026-12-03 动作规格（补丁②）：前置条件 / 写回与回滚 / 审计落点 / Agent 授权范围
+           一律从 params_json 读（配置化，不改表结构）。缺规格的写动作 fail-closed。 */
+        $spec = json_decode((string) ($a['params_json'] ?? '{}'), true);
+        $spec = is_array($spec) ? $spec : [];
+        $writeback = (int) ($spec['writeback'] ?? 0) === 1;
+        $auditRef = trim((string) ($spec['audit_ref'] ?? ''));
+        if ($writeback && trim((string) ($spec['rollback_ref'] ?? '')) === '') {
+            return ['ok' => false, 'error' => '写回动作未声明 rollback_ref：可执行必须与可审计同步设计，缺回滚依据不予执行'];
+        }
+        /* 前置条件闸：声明了就必须满足；写动作必须声明（默认拒绝，不许"没写条件就放行"） */
+        $pre = $spec['precondition'] ?? null;
+        if ($pre === null || $pre === [] || $pre === '') {
+            if ($writeback) { return ['ok' => false, 'error' => '写回动作未声明 precondition：拒绝执行（默认拒绝，不猜业务状态）']; }
+        } else {
+            $pc = self::preconditionCheck($a, $pre, $payload);
+            if (!$pc['ok']) { return $pc + ['action' => $a['entity'] . '.' . $a['action_code'], 'gate' => 'precondition']; }
+        }
         /* N2 风险分级闸（2026-10-24·战略复盘七）：high 永不可执行；mid 须人工确认；low/zero 可执行 */
         $risk = (string) ($a['risk_level'] ?? 'low');
         if ($risk === 'high') {
@@ -167,13 +184,30 @@ class OntoService
         $shadow = self::shadowSummary($actionId);
         $shadow_gate = ['samples' => $shadow['samples'], 'agreement' => $shadow['agreement'], 'auto_allowed' => ($shadow['samples'] < 5 || $shadow['agreement'] >= 90)];
         $result = ['ok' => true, 'action' => $a['entity'] . '.' . $a['action_code'], 'impl_type' => $a['impl_type'], 'impl_ref' => $a['impl_ref'],
-            'risk_level' => $risk, 'shadow' => $shadow_gate];
+            'risk_level' => $risk, 'shadow' => $shadow_gate,
+            'writeback' => $writeback, 'audit_ref' => ($auditRef !== '' ? $auditRef : 'decision_trace'),
+            'rollback_ref' => (string) ($spec['rollback_ref'] ?? '')];
         if ($a['impl_type'] === 'agent') {
             require_once __DIR__ . '/AgentProfileService.php';
             require_once __DIR__ . '/ModelRouter.php';
             $bind = AgentProfileService::parseBind((string) $a['impl_ref']);
             $msg = trim((string) ($payload['message'] ?? ''));
             if ($msg === '') { $msg = '请按你的职责给出简明结论。'; }
+            /* 🪪 Agent 独立身份（补丁④）：不再借用员工账号执行。
+               员工 = 授权人（issued_by）；执行主体 = agent_code；令牌 TTL 默认 300s，任务结束即回收。 */
+            require_once __DIR__ . '/AgentTokenService.php';
+            $agentCode = (string) ($bind['code'] ?: (string) $a['impl_ref']);
+            $idn = AgentTokenService::issue(
+                $agentCode,
+                (string) ($payload['task_id'] ?? ('action-' . $actionId . '-' . date('YmdHis'))),
+                (array) ($spec['agent_scope'] ?? [$a['entity'] . '.' . $a['action_code']]),
+                $user,
+                (int) ($spec['token_ttl'] ?? AgentTokenService::TTL_DEFAULT)
+            );
+            if (empty($idn['ok'])) {
+                return ['ok' => false, 'error' => 'Agent 身份令牌签发失败（fail-closed，不降级借用员工身份）：' . (string) ($idn['error'] ?? '')];
+            }
+            try {
             if ($bind['local']) {
                 $code = $bind['code'];
                 $row = $pdo->prepare('SELECT * FROM agent_defs WHERE code=? AND enabled=1'); $row->execute([$code]);
@@ -191,6 +225,15 @@ class OntoService
                 $result['answer'] = (string) ($rr['answer'] ?? '');
                 $result['agent'] = (string) $a['impl_ref'];
             }
+            } finally {
+                /* 任务级授权：用完即回收（不留常驻权限） */
+                try { AgentTokenService::revoke((int) $idn['token_id'], 'auto:task_end'); } catch (Throwable $e) {}
+            }
+            $result['agent_identity'] = [
+                'agent_code' => $agentCode, 'task_id' => (string) $idn['task_id'],
+                'token_id' => (int) $idn['token_id'], 'scope' => (array) ($idn['scope'] ?? []),
+                'issued_by' => $user, 'revoked_at_task_end' => true,
+            ];
             /* 留痕：轨迹（动作执行也是决策点） */
             try {
                 require_once __DIR__ . '/DecisionTraceService.php';
@@ -231,6 +274,62 @@ class OntoService
             } catch (Throwable $e) {}
         }
         return $result;
+    }
+
+    /**
+     * 前置条件校验（补丁②）：对 payload.entity_id 指向的真实业务行评估声明式条件。
+     * 条件形态（params_json.precondition）：
+     *   {"all":[{"field":"status","op":"in","values":["draft"]},
+     *           {"field":"name","op":"notempty"},
+     *           {"field":"amount","op":"gt","value":"0"}]}
+     * 支持 op：eq / ne / in / notin / notempty / gt / lt / gte / lte
+     * fail-closed：取不到业务行、或操作符不认识 ⇒ 一律拒绝（不猜）。
+     */
+    private static function preconditionCheck(array $a, $pre, array $payload): array
+    {
+        $conds = [];
+        if (is_array($pre) && isset($pre['all']) && is_array($pre['all'])) { $conds = $pre['all']; }
+        elseif (is_array($pre) && isset($pre[0])) { $conds = $pre; }
+        elseif (is_array($pre)) { $conds = [$pre]; }
+        if (!$conds) { return ['ok' => true, 'precondition' => 'empty']; }
+
+        $eid = (int) ($payload['entity_id'] ?? 0);
+        if ($eid <= 0) {
+            return ['ok' => false, 'error' => '前置条件需要 payload.entity_id（未指定被校验的业务对象）'];
+        }
+        $pdo = Database::pdo();
+        $st = $pdo->prepare("SELECT data_json FROM generic_records WHERE id=? AND entity=?");
+        $st->execute([$eid, (string) $a['entity']]);
+        $dj = $st->fetchColumn();
+        if ($dj === false || $dj === null) {
+            return ['ok' => false, 'error' => '前置条件校验失败：业务对象不存在（' . $a['entity'] . '#' . $eid . '）'];
+        }
+        $row = json_decode((string) $dj, true) ?: [];
+        $failed = [];
+        foreach ($conds as $c) {
+            if (!is_array($c)) { continue; }
+            $f = (string) ($c['field'] ?? '');
+            $op = strtolower((string) ($c['op'] ?? 'eq'));
+            if ($f === '') { continue; }
+            $v = $row[$f] ?? null;
+            $sv = $v === null ? '' : (is_scalar($v) ? (string) $v : json_encode($v, JSON_UNESCAPED_UNICODE));
+            $ok = match ($op) {
+                'eq'      => $sv === (string) ($c['value'] ?? ''),
+                'ne'      => $sv !== (string) ($c['value'] ?? ''),
+                'in'      => in_array($sv, array_map('strval', (array) ($c['values'] ?? [])), true),
+                'notin'   => !in_array($sv, array_map('strval', (array) ($c['values'] ?? [])), true),
+                'notempty'=> trim($sv) !== '',
+                'gt'      => is_numeric($sv) && (float) $sv > (float) ($c['value'] ?? 0),
+                'lt'      => is_numeric($sv) && (float) $sv < (float) ($c['value'] ?? 0),
+                'gte'     => is_numeric($sv) && (float) $sv >= (float) ($c['value'] ?? 0),
+                'lte'     => is_numeric($sv) && (float) $sv <= (float) ($c['value'] ?? 0),
+                default   => null,
+            };
+            if ($ok === null) { return ['ok' => false, 'error' => '前置条件操作符不支持：' . $op]; }
+            if (!$ok) { $failed[] = $f . ' ' . $op . ' ' . json_encode($c['value'] ?? ($c['values'] ?? null), JSON_UNESCAPED_UNICODE) . '（实际=' . $sv . '）'; }
+        }
+        if ($failed) { return ['ok' => false, 'error' => '前置条件不满足：' . implode('；', $failed)]; }
+        return ['ok' => true, 'precondition' => 'passed', 'checked' => count($conds)];
     }
 
     /* ───────────── 别名（管理动作·已裁决） ───────────── */

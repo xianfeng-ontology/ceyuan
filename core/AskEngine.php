@@ -173,6 +173,8 @@ class AskEngine
             'columns' => $cols, 'headers' => $heads,
             'rows' => $r['rows'], 'total' => $r['total'], 'truncated' => $r['truncated'],
             'latency_ms' => $r['latency_ms'],
+            /* 🆕 2026-12-03：带出实体名，供读链路做字段脱敏投影（FieldMaskService 按 entity 查 mask 规则） */
+            'entity' => (string) ($def['entity'] ?? ''),
             'hint' => $def['desc'] ?? '',
         ];
     }

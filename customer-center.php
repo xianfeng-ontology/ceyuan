@@ -13,8 +13,11 @@ function listCus(PDO $pdo): array {
     $st = $pdo->prepare('SELECT id, data_json, created_at FROM generic_records WHERE entity=? ORDER BY id DESC LIMIT 200');
     $st->execute(['cus_master']);
     $out = [];
+    require_once __DIR__ . '/core/mask-inc.php';
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
         $d = json_decode((string) $r['data_json'], true) ?: [];
+        /* 🔐 客户手机号等涉密字段按权限遮蔽（2026-12-03） */
+        $d = mask_row('cus_master', $d);
         $row = ['id' => (int) $r['id'], 'code' => (string) ($d['code'] ?? ''), 'created_at' => (string) $r['created_at']];
         foreach (['name', 'cus_type1', 'cus_type2', 'coop_status', 'credit_grade', 'contact', 'phone'] as $fk) { $row[$fk] = (string) ($d[$fk] ?? ''); }
         $out[] = $row;

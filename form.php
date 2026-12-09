@@ -85,6 +85,34 @@ if ($act === 'save') {
             elseif ($fl['ftype'] === 'bool') { $v = $v === '1' ? '1' : '0'; }
             $data[$k] = $v;
         }
+        /* 🔐 脱敏字段保存护栏（2026-12-03）
+           —— 病根：更新是 **整体覆盖** `data_json`（见下方 UPDATE），若渲染层把涉密字段打成
+              `****`（readonly 也会提交），一保存就把星号写进库；若干脆不提交，字段会被抹掉。
+           —— 治法：凡该用户对该字段 mode=mask/hidden 的，**一律不接受 POST 值**：
+              取库里原值写回（新记录则留空）。这样"看不到"与"改不坏"同时成立。 */
+        try {
+            require_once __DIR__ . '/core/mask-inc.php';
+            require_once __DIR__ . '/core/FieldMaskService.php';
+            $__entS = (string) ($f['entity'] ?? '');
+            $__eidS = (int) ($_POST['edit_id'] ?? 0);   /* ⚠ 本作用域内 $editId 尚未定义（它在下方 280 行才算），必须自己取 */
+            $__oldS = [];
+            if ($__eidS > 0 && $__entS !== '') {
+                $__os = $pdo->prepare('SELECT data_json FROM generic_records WHERE id=? AND entity=?');
+                $__os->execute([$__eidS, $__entS]);
+                $__oldS = json_decode((string) $__os->fetchColumn(), true) ?: [];
+            }
+            foreach ($fieldsArr as $fl2) {
+                $k2 = (string) $fl2['field'];
+                if ($k2 === '') { continue; }
+                $md = FieldMaskService::mode($__entS, $k2, (array) $user);
+                if ($md === 'mask' || $md === 'hide') {
+                    $data[$k2] = array_key_exists($k2, $__oldS) ? $__oldS[$k2] : ($data[$k2] ?? '');
+                }
+            }
+        } catch (Throwable $__e) {
+            /* 护栏异常不得丢数据：整次保存拒绝，交人工（宁可不存，不可写坏） */
+            json_out(['ok' => false, 'error' => '涉密字段保存护栏异常，已拒绝本次保存：' . $__e->getMessage()]);
+        }
         /* v2 布局：独有控件字段（非 field_meta）也收集存储 + 必填校验（服务端兜底） */
         require_once __DIR__ . '/core/FormLayout.php';
         require_once __DIR__ . '/core/FormControls.php';
@@ -268,12 +296,16 @@ if ($act === 'save') {
             }
         }
         if ($editId > 0) {
+            $__json = json_encode($data, JSON_UNESCAPED_UNICODE);
+            if ($__json === false) { json_out(['ok' => false, 'error' => '保存失败：字段内容不是合法 UTF-8（常见于从 GBK 终端/Excel 粘贴）——请转 UTF-8 后重试']); }
             $pdo->prepare('UPDATE generic_records SET data_json=?,updated_at=? WHERE id=? AND entity=?')
-                ->execute([json_encode($data, JSON_UNESCAPED_UNICODE), $now, $editId, $f['entity']]);
+                ->execute([$__json, $now, $editId, $f['entity']]);
             $retId = $editId;
         } else {
+            $__json = json_encode($data, JSON_UNESCAPED_UNICODE);
+            if ($__json === false) { json_out(['ok' => false, 'error' => '保存失败：字段内容不是合法 UTF-8（常见于从 GBK 终端/Excel 粘贴）——请转 UTF-8 后重试']); }
             $pdo->prepare('INSERT INTO generic_records (entity,data_json,created_by,created_at,updated_at) VALUES (?,?,?,?,?)')
-                ->execute([$f['entity'], json_encode($data, JSON_UNESCAPED_UNICODE), (string) ($user['username'] ?? ''), $now, $now]);
+                ->execute([$f['entity'], $__json, (string) ($user['username'] ?? ''), $now, $now]);
             $retId = (int) $pdo->lastInsertId();
         }
         /* 📜 操作日志（老路 2026-08-20：业务增删改查监控，敏感实体强制） */
@@ -564,9 +596,42 @@ $editId = (int) ($_GET['edit'] ?? ($_GET['id'] ?? 0));
 if ($editId > 0) {
     foreach ($records as $r) { if ((int) $r['id'] === $editId) { $editRec = ['id' => (int) $r['id'], 'data' => json_decode((string) $r['data_json'], true) ?: [], 'created_by' => (string) ($r['created_by'] ?? ''), 'created_at' => (string) ($r['created_at'] ?? '')]; break; } }
 }
+/* 🔐 列表链路字段脱敏（2026-12-03 · 接上 FieldMaskService）
+   —— 为什么放在 $editRec 之后：编辑回显必须拿**真值**（否则一保存就把星号写进库）；
+      列表只用于展示，按权限遮蔽。
+   —— 判据见 FieldMaskService::mode()：hidden ⇒ 键移除；mask/涉密 ⇒ 遮蔽；无规则 ⇒ 原样。 */
+try {
+    require_once __DIR__ . '/core/FieldMaskService.php';
+    $__maskedFields = [];
+    foreach ($records as $__i => $__r) {
+        $__d = json_decode((string) $__r['data_json'], true);
+        if (!is_array($__d)) { continue; }
+        [$__m, $__touched] = FieldMaskService::projectRow($entity, $__d, $user);
+        if ($__touched) {
+            $records[$__i]['data_json'] = json_encode($__m, JSON_UNESCAPED_UNICODE);
+            $records[$__i]['_masked_fields'] = $__touched;
+            foreach ($__touched as $__tf) { $__maskedFields[$__tf] = true; }
+        }
+    }
+    $maskedFields = array_keys($__maskedFields);
+} catch (Throwable $__e) {
+    /* 脱敏不可用不得让列表挂掉，但必须留痕（红线：不能静默降级成"明文照出"） */
+    $maskedFields = [];
+    try { require_once __DIR__ . '/core/OpLogService.php'; OpLogService::log('update', 'field_meta', 0, '列表脱敏异常（fail-open）：' . $__e->getMessage(), ['module' => 'form:mask']); } catch (Throwable $__e2) {}
+}
 /* 编辑态回显：v2 渲染（$data）与老格式（editRec.data）统一用编辑数据 */
 $data = $data ?? [];
 if ($editRec) { $data = array_merge($data, $editRec['data'] ?? []); }
+/* 🔐 编辑回显脱敏（2026-12-03）：涉密字段只回显 `****`，真值不落到页面。
+   配合保存护栏（见 `$act==='save'` 分支）——POST 回来的星号一律被库内原值替换，"看得到"与"改得坏"都堵上。 */
+try {
+    require_once __DIR__ . '/core/FieldMaskService.php';
+    foreach (array_keys($data) as $__k) {
+        $__m = FieldMaskService::mode((string) $entity, (string) $__k, (array) $user);
+        if ($__m === 'mask') { $data[$__k] = ((string) ($data[$__k] ?? '') === '') ? '' : '****'; }
+        elseif ($__m === 'hide') { unset($data[$__k]); }
+    }
+} catch (Throwable $__e) { /* 回显脱敏失败不得白屏；保存侧护栏另行兜底 */ }
 /* ══════════════════════════════════════════════════════════════════════════════════════
    📥 DM-S6 · **控件「系统默认值来源」运行期填充**（颜如栅 2026-09-14 · 承老路
       「还有一种是控件获取系统的默认值。如 **ip、用户、角色、组织、岗位、电话** 什么的」）
@@ -1248,7 +1313,7 @@ body.am-frag-body .va-ball,body.am-frag-body .va-ball .va-power{display:none!imp
     <?php if (!$DIALOG): ?>
     <!-- 🧱 左栏：记录列表导航 -->
     <div class="biz-side">
-      <div class="bs-head">📋 记录导航 <span style="flex:1"></span><span style="font-size:10.5px;color:var(--warm-gray)"><?= count($records) ?> 条</span></div>
+      <div class="bs-head">📋 记录导航 <span style="flex:1"></span><?php if (!empty($maskedFields)): ?><span title="本页 <?= je(implode('、', $maskedFields)) ?> 已按权限遮蔽" style="font-size:10.5px;color:#b45309">🔐 涉密已遮</span><?php endif; ?><span style="font-size:10.5px;color:var(--warm-gray)"><?= count($records) ?> 条</span></div>
       <div class="bs-filters">
         <input id="bs-kw" placeholder="🔍 搜索…" oninput="bsFilter()">
         <?php if (!empty($dicts) && $listFields): $firstSel = null; foreach ($listFields as $lf) { $lfm = $fmap[$lf] ?? null; if ($lfm && ($lfm['dict_key'] ?? '') !== '' && !$firstSel) { $firstSel = $lfm; } } ?>
