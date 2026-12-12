@@ -61,18 +61,20 @@ final class TaskQueue
      */
     public static function enqueue(array $def, string $scheduledAt, int $attempt = 1): ?int
     {
-        $pdo = self::pdo();
-        try {
-            $st = $pdo->prepare('INSERT INTO sched_run (def_id, code, scheduled_at, attempt, status, created_at) VALUES (?,?,?,?,?,?)');
-            $st->execute([(int) $def['id'], (string) $def['code'], $scheduledAt, $attempt, self::STATUS_QUEUED, self::now()]);
-            return (int) $pdo->lastInsertId();
-        } catch (Throwable $e) {
-            /* 唯一键冲突 = 已派发过（幂等）。其它错误照旧抛出。 */
-            if (stripos($e->getMessage(), 'UNIQUE') !== false || stripos($e->getMessage(), 'duplicate') !== false) {
-                return null;
+        $id = null;
+        self::writeRetry(function () use ($def, $scheduledAt, $attempt, &$id) {
+            $pdo = self::pdo();
+            try {
+                $st = $pdo->prepare('INSERT INTO sched_run (def_id, code, scheduled_at, attempt, status, created_at) VALUES (?,?,?,?,?,?)');
+                $st->execute([(int) $def['id'], (string) $def['code'], $scheduledAt, $attempt, self::STATUS_QUEUED, self::now()]);
+                $id = (int) $pdo->lastInsertId();
+            } catch (Throwable $e) {
+                $m = strtolower($e->getMessage());
+                if (strpos($m, 'unique') !== false || strpos($m, 'duplicate') !== false) { $id = null; return; }  // 幂等命中
+                throw $e;
             }
-            throw $e;
-        }
+        }, 6, 'enqueue:' . (string) ($def['code'] ?? ''));
+        return $id;
     }
 
     /** 原子认领：只有 status=queued 才能被抢到 */
@@ -120,6 +122,25 @@ final class TaskQueue
         $st = self::pdo()->prepare('SELECT * FROM sched_run WHERE status=? ORDER BY created_at ASC, id ASC LIMIT ' . max(1, min(200, $limit)));
         $st->execute([self::STATUS_QUEUED]);
         return $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    /** 租约过期但仍在 running 的实例（worker 失联 / 进程被杀） */
+    public static function stuckRuns(int $limit = 50): array
+    {
+        $st = self::pdo()->prepare(
+            'SELECT * FROM sched_run WHERE status=? AND lease_until IS NOT NULL AND lease_until < ? '
+            . 'ORDER BY lease_until ASC LIMIT ' . max(1, min(200, $limit))
+        );
+        $st->execute([self::STATUS_RUNNING, self::now()]);
+        return $st->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public static function defById(int $defId): ?array
+    {
+        $st = self::pdo()->prepare('SELECT * FROM sched_def WHERE id=?');
+        $st->execute([$defId]);
+        $r = $st->fetch(PDO::FETCH_ASSOC);
+        return $r ?: null;
     }
 
     public static function runById(int $runId): ?array
