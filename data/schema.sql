@@ -56,3 +56,73 @@ INSERT OR IGNORE INTO portal_apps (code, name, icon, url, engine, category, role
 ('REL', '配方发布', '📤', 'http://127.0.0.1:8083/plm-releases', 'ceyuan', '经营', 'admin,developer', 27, 'REL01'),
 ('INT', '集成中枢', '🔌', 'http://127.0.0.1:8083/integration', 'ceyuan', '系统', 'admin', 28, 'INT01'),
 ('SEC', '安全中心', '🛡', 'http://127.0.0.1:8083/security', 'ceyuan', '系统', 'admin', 29, 'SEC01');
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- 调度执行域 sched_*（2026-12-09 · P1）
+-- ⚠ 命名区分：task_* 是【业务任务域】（工单流转 TaskService），
+--   sched_* 是【调度执行域】（定时执行）。两者不可混用。
+-- 口径：时间列 TEXT（与 PG 既有约定一致）；id AUTOINCREMENT（Dialect → BIGSERIAL）。
+-- ═══════════════════════════════════════════════════════════════════════
+
+CREATE TABLE IF NOT EXISTS sched_def (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    code            TEXT NOT NULL UNIQUE,
+    title           TEXT NOT NULL DEFAULT '',
+    handler         TEXT NOT NULL,
+    params_json     TEXT NOT NULL DEFAULT '{}',
+    schedule_kind   TEXT NOT NULL DEFAULT 'interval',
+    schedule_spec   TEXT NOT NULL DEFAULT '{}',
+    next_run_at     TEXT,
+    timeout_sec     INTEGER NOT NULL DEFAULT 300,
+    max_attempts    INTEGER NOT NULL DEFAULT 3,
+    retry_delay_sec INTEGER NOT NULL DEFAULT 60,
+    concurrency     TEXT NOT NULL DEFAULT 'forbid',
+    enabled         INTEGER NOT NULL DEFAULT 1,
+    last_run_at     TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sched_def_due ON sched_def(enabled, next_run_at);
+
+CREATE TABLE IF NOT EXISTS sched_run (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    def_id       INTEGER NOT NULL,
+    code         TEXT NOT NULL,
+    scheduled_at TEXT NOT NULL,
+    attempt      INTEGER NOT NULL DEFAULT 1,
+    status       TEXT NOT NULL DEFAULT 'queued',
+    worker       TEXT NOT NULL DEFAULT '',
+    lease_until  TEXT,
+    heartbeat_at TEXT,
+    started_at   TEXT,
+    finished_at  TEXT,
+    exit_code    INTEGER,
+    duration_ms  INTEGER NOT NULL DEFAULT 0,
+    output_path  TEXT NOT NULL DEFAULT '',
+    error        TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL,
+    UNIQUE (def_id, scheduled_at, attempt)
+);
+CREATE INDEX IF NOT EXISTS idx_sched_run_status ON sched_run(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_sched_run_def ON sched_run(def_id, created_at);
+
+CREATE TABLE IF NOT EXISTS sched_log (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id   INTEGER NOT NULL,
+    level    TEXT NOT NULL DEFAULT 'info',
+    ts       TEXT NOT NULL,
+    message  TEXT NOT NULL,
+    ctx_json TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_sched_log_run ON sched_log(run_id, id);
+
+CREATE TABLE IF NOT EXISTS sched_alert (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id   INTEGER NOT NULL DEFAULT 0,
+    code     TEXT NOT NULL DEFAULT '',
+    kind     TEXT NOT NULL,
+    channel  TEXT NOT NULL DEFAULT '',
+    sent_at  TEXT,
+    result   TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_sched_alert_code ON sched_alert(code, id);
