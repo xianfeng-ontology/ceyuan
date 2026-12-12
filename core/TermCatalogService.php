@@ -136,6 +136,7 @@ class TermCatalogService
             if ($term !== '' && mb_stripos($question, $term) !== false) {
                 $cert = ((string) $r['status'] === 'certified');
                 $def = (string) $r['definition'];
+                $rank = (int) ($r['source_rank'] ?? 0);
                 $used[] = [
                     'term' => $term,
                     'status' => $r['status'],
@@ -143,6 +144,11 @@ class TermCatalogService
                     /* 未认证定义一律降级标注：防止上层把草案当权威 */
                     'definition' => $cert ? $def : ('[未认证草案·不可作为结论依据] ' . $def),
                     'owner' => $r['owner'], 'source' => $r['source'],
+                    /* 🏅 来源权威度（2026-12-10）：100 人工认证 / 60 人工起草 / 30 机器推断 / 10 测试 */
+                    'source_rank' => $rank,
+                    'rank_label' => self::rankLabel($rank),
+                    /* ⚠ 测试数据即使 certified 也不得冒充权威（2026-12-10） */
+                    'testing' => ($rank > 0 && $rank <= 10),
                     'version' => (int) $r['version'], 'term_id' => (int) $r['id'],
                 ];
                 if ($user !== '') {
@@ -151,6 +157,8 @@ class TermCatalogService
                 }
             }
         }
+        /* 🏅 按权威度降序（人工认证优先于机器推断）；同分保持原序 */
+        usort($used, fn($a, $b) => ($b['source_rank'] <=> $a['source_rank']));
         $auth = array_values(array_filter($used, fn($u) => !empty($u['authoritative'])));
         $un = array_values(array_filter($used, fn($u) => empty($u['authoritative'])));
         return [
@@ -165,6 +173,16 @@ class TermCatalogService
                 ? '可基于已认证术语作答，答案须带术语来源与版本'
                 : '未命中已认证术语 ⇒ 只能说明「该说法存在但未认证」，**不得作为结论依据**；如确需使用，请先走认证',
         ];
+    }
+
+    /** 🏅 权威度标签（一处定义，多处复用） */
+    public static function rankLabel(int $rank): string
+    {
+        if ($rank >= 100) { return '人工认证'; }
+        if ($rank >= 60) { return '人工起草'; }
+        if ($rank >= 30) { return '机器推断'; }
+        if ($rank >= 10) { return '测试数据'; }
+        return '未定级';
     }
 
     /** 🔒 单术语闸门：能否被当作权威使用（certified + 有可执行 SQL 跑通） */
@@ -289,20 +307,43 @@ class TermCatalogService
                 'error' => ($g['reason'] ?? '闸门未通过') . ' —— 该术语不得被当作可信事实取数'];
         }
         $pdo = Database::pdo();
-        $st = $pdo->prepare("SELECT sql_text FROM term_catalog WHERE term_key=? OR term=? LIMIT 1");
+        $st = $pdo->prepare("SELECT sql_text, version, status FROM term_catalog WHERE term_key=? OR term=? LIMIT 1");
         $st->execute([$termKey, $termKey]);
-        $sql = trim((string) $st->fetchColumn());
+        $row0 = $st->fetch(PDO::FETCH_ASSOC) ?: [];
+        $sql = trim((string) ($row0['sql_text'] ?? ''));
         $limit = max(1, min(200, $limit));
         try {
             $ro = self::roPdo();
             $rows = $ro->query('SELECT * FROM (' . $sql . ') LIMIT ' . $limit)->fetchAll(PDO::FETCH_ASSOC);
-            return ['ok' => true, 'term' => $g['term'], 'rows' => $rows, 'total' => count($rows),
+            $res = ['ok' => true, 'term' => $g['term'], 'rows' => $rows, 'total' => count($rows),
                 'row_state' => $rows ? 'data' : 'empty',
                 'empty_hint' => $rows ? '' : '查询成功但 0 行：可能确无数据，也可能口径/映射有误 —— 请核对后再下结论'];
+            $tid = self::traceTerm($g['term'], $sql, $res, $row0);
+            if ($tid > 0) { $res['trace_id'] = $tid; }
+            return $res;
         } catch (Throwable $e) {
-            return ['ok' => false, 'row_state' => 'error',
+            $res = ['ok' => false, 'row_state' => 'error',
                 'error' => '执行失败（不是"没有数据"）：' . mb_substr($e->getMessage(), 0, 200)];
+            self::traceTerm($g['term'], $sql, $res, $row0);
+            return $res;
         }
+    }
+
+    /** 🧾 术语取数留证据链（2026-12-10）：哪条术语(版本) → 哪条 SQL → 什么结果 */
+    private static function traceTerm(string $term, string $sql, array $res, array $meta): int
+    {
+        try {
+            require_once __DIR__ . '/AnswerTraceService.php';
+            return AnswerTraceService::record([
+                'question' => '术语取数：' . $term,
+                'source' => 'term',
+                'terms' => [['key' => $term, 'version' => (int) ($meta['version'] ?? 0), 'status' => (string) ($meta['status'] ?? '')]],
+                'sql' => $sql,
+                'row_state' => (string) ($res['row_state'] ?? ''),
+                'rows' => (array) ($res['rows'] ?? []),
+                'error' => (string) ($res['error'] ?? ''),
+            ]);
+        } catch (Throwable $e) { return 0; }
     }
 
     /* ── T4 API 词元 ── */
@@ -359,13 +400,23 @@ class TermCatalogService
     }
 
     /** MCP 知识库域白名单（2026-11-30）：默认仅通用/流程；配方、财务、审批等不对外暴露 */
+    /**
+     * MCP 出口可用域（知识库检索的白名单）。
+     * 🔓 2026-12-09 老路令「放开」：由 ['通用','流程'] 扩为含 **研发/质量** ——
+     *   起因是闭环暴露的真缺口：工艺/检验知识在研发·质量域，Agent 却看不到（问"留样取多少克"答不上）。
+     * 仍然**不放开**：财务(35)/人力(3)/采购(34)/仓储/销售 —— 这些域不对外。
+     * 另有两道硬闸与域白名单并存（见 mcp() kb.search 分支）：
+     *   ① dtype=approval / recipe 一律拦（审批意见、配方不暴露）
+     *   ② 输出走只读 + 限流（RateGateService）；财务域请求仍返回 -32603（RET-020 口径不变）
+     * 可用环境变量 CEYUAN_MCP_DOMAINS 覆盖（逗号分隔）。
+     */
     private static function allowedDomains(): array
     {
         $env = getenv('CEYUAN_MCP_DOMAINS');
         if (is_string($env) && trim($env) !== '') {
             return array_values(array_filter(array_map('trim', explode(',', $env)), fn($x) => $x !== ''));
         }
-        return ['通用', '流程'];
+        return ['通用', '流程', '研发', '质量'];
     }
 
     /* ── T4 MCP：JSON-RPC 最小实现（initialize/tools.list/tools.call） ── */
@@ -414,7 +465,8 @@ class TermCatalogService
                 }
                 require_once __DIR__ . '/KbService.php';
                 // KbService::search 的 domain 是软加权，必须再硬过滤，防敏感域泄露
-                $hits = KbService::search($q, min(20, $top * 4), $domain);
+                // 🔁 $log=false：本层还会二次过滤，日志必须记"过滤后的最终结果"，否则 hit 会失真
+                $hits = KbService::search($q, min(20, $top * 4), $domain, false);
                 $rows = [];
                 foreach ($hits as $h) {
                     $d = (string) ($h['domain'] ?? '');
@@ -425,6 +477,8 @@ class TermCatalogService
                         'snippet' => mb_substr((string) $h['content'], 0, 200, 'UTF-8'), 'domain' => $d, 'dtype' => $dt];
                     if (count($rows) >= $top) { break; }
                 }
+                /* 🔁 只在"最终结果"上记一次日志（缺口清单要反映调用方真实是否拿到答案） */
+                KbService::logRetrieval($q, $rows, $actor !== '' ? $actor : 'mcp');
                 $r = ['ok' => true, 'rows' => $rows, 'count' => count($rows),
                     'note' => '仅返回白名单域知识：' . implode('/', $allowed)];
                 return $ok(['content' => [['type' => 'text', 'text' => json_encode($r, JSON_UNESCAPED_UNICODE)]]]);
