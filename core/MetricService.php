@@ -25,6 +25,12 @@ class MetricService
                 'version' => (int) ($m['version'] ?? 1),
                 'owner_dept' => (string) ($m['owner_dept'] ?? ''),
                 'effective_from' => (string) ($m['effective_from'] ?? ''),
+                /* 🆕 2026-12-10 指标属性（外部《可信问数》：工具必须按指标属性校验操作合法性） */
+                'unit' => (string) ($m['unit'] ?? ''),
+                'additive' => $m['additive'] ?? null,
+                'granularity' => (string) ($m['granularity'] ?? ''),
+                'applies_to' => (string) ($m['applies_to'] ?? ''),
+                'synonyms' => (string) ($m['synonyms'] ?? ''),
                 /* 🆕 2026-12-03 人工核对留痕（补丁③）：未核对 = 未核对，不假装 */
                 'verified' => trim((string) ($m['verified_by'] ?? '')) !== '',
                 'verified_by' => (string) ($m['verified_by'] ?? ''),
@@ -172,6 +178,48 @@ class MetricService
         return ['ok' => false, 'error' => '公式形态不支持（仅 SUM/COUNT 单实体）'];
     }
 
+    /** 可加性三态（2026-12-10）：比布尔准确——存量指标"同一时点可加、跨时点不可加" */
+    public const ADDITIVE_YES = 1;      /* 可加 */
+    public const ADDITIVE_NO = 0;       /* 不可加（比率/百分比） */
+    public const ADDITIVE_POINT = 2;    /* 仅同一时点可加（库存量、未结单数） */
+
+    /** 取指标属性（缺失返回空值，不猜） */
+    public static function attributes(string $code): array
+    {
+        $m = self::get($code);
+        if (!$m) { return ['ok' => false, 'error' => '指标不存在：' . $code]; }
+        return ['ok' => true, 'metriccode' => $code, 'name' => $m['name'],
+            'unit' => (string) ($m['unit'] ?? ''), 'additive' => $m['additive'] ?? null,
+            'granularity' => (string) ($m['granularity'] ?? ''),
+            'applies_to' => (string) ($m['applies_to'] ?? ''), 'synonyms' => (string) ($m['synonyms'] ?? ''),
+            'version' => (int) ($m['version'] ?? 1)];
+    }
+
+    /**
+     * 🔒 求和守卫（外部《可信问数》核心要求：不能相加的指标不允许直接求和）
+     * 返回 ['ok'=>true] 放行；['ok'=>false,'reason'=>...] 拒绝并说明原因。
+     * @param string $op sum（求和）/ avg（求均值）/ diff（跨期比较）
+     */
+    public static function sumGuard(string $code, string $op = 'sum'): array
+    {
+        $a = self::attributes($code);
+        if (empty($a['ok'])) { return ['ok' => false, 'reason' => (string) ($a['error'] ?? '指标不存在')]; }
+        $add = $a['additive'];
+        if ($add === null || $add === '') {
+            return ['ok' => false, 'reason' => '指标「' . $a['name'] . '」未声明可加性，禁止聚合（先补 additive 属性）'];
+        }
+        $add = (int) $add;
+        if ($op === 'sum') {
+            if ($add === self::ADDITIVE_NO) {
+                return ['ok' => false, 'reason' => '指标「' . $a['name'] . '」是比率（' . $a['unit'] . '），**不可相加**——跨期/跨维度汇总须用加权或重算'];
+            }
+            if ($add === self::ADDITIVE_POINT) {
+                return ['ok' => false, 'reason' => '指标「' . $a['name'] . '」是时点存量（粒度：' . $a['granularity'] . '），**跨时点相加会重复计数**——请按单一时点取值'];
+            }
+        }
+        return ['ok' => true, 'additive' => $add, 'unit' => $a['unit'], 'granularity' => $a['granularity']];
+    }
+
     /** 计算：遍历 generic_records 按解析条件聚合（纯 PHP，无 SQL 拼接） */
     public static function compute(string $code): array
     {
@@ -179,6 +227,15 @@ class MetricService
         if (!$m) { return ['ok' => false, 'error' => '指标不存在：' . $code]; }
         $p = self::parse((string) $m['formula']);
         if (!$p['ok']) { return ['ok' => false, 'error' => '公式不可自动计算：' . $p['error'], 'formula' => $m['formula'], 'note' => '需人工按口径实现']; }
+        /* 🔒 求和守卫：SUM 类计算前先验可加性（不可加/存量指标直接拒，不给"算得出来但没意义"的数） */
+        if (($p['agg'] ?? '') === 'SUM') {
+            $g = self::sumGuard($code, 'sum');
+            if (empty($g['ok'])) {
+                return ['ok' => false, 'metriccode' => $code, 'name' => $m['name'],
+                    'error' => '违反指标属性：' . ($g['reason'] ?? ''), 'formula' => $m['formula'],
+                    'additive' => $m['additive'] ?? null, 'unit' => (string) ($m['unit'] ?? '')];
+            }
+        }
         $pdo = Database::pdo();
         $st = $pdo->prepare("SELECT data_json FROM generic_records WHERE entity=?");
         $st->execute([$p['entity']]);
@@ -195,7 +252,7 @@ class MetricService
             $rows++;
             if ($p['agg'] === 'SUM') { $sum += (float) ($d[$p['field']] ?? 0); }
         }
-        return ['ok' => true, 'metriccode' => $code, 'name' => $m['name'], 'agg' => $p['agg'],
+        $out = ['ok' => true, 'metriccode' => $code, 'name' => $m['name'], 'agg' => $p['agg'],
             'value' => $p['agg'] === 'SUM' ? round($sum, 2) : $rows, 'rows' => $rows,
             'formula' => $m['formula'], 'definition' => $m['definition'], 'timebasis' => $m['timebasis'],
             /* 口径版本随结果一起返回：AI 把数字交出去时必须能说清「按哪一版口径算的」 */
@@ -206,5 +263,16 @@ class MetricService
                 ? ('口径已人工核对（' . $m['verified_by'] . ' · ' . $m['verified_at'] . '）')
                 : '⚠ 该口径尚未经人工核对，请勿直接用于对外结论',
             'computed_at' => date('Y-m-d H:i:s')];
+        /* 🧾 证据链（2026-12-10）：指标计算也要留痕——哪版口径、什么公式、算出多少 */
+        try {
+            require_once __DIR__ . '/AnswerTraceService.php';
+            $tid = AnswerTraceService::record([
+                'question' => '指标计算：' . $code, 'source' => 'metric', 'metric_code' => $code,
+                'sql' => (string) $m['formula'], 'row_state' => 'data',
+                'rows' => [['metriccode' => $code, 'value' => $out['value'], 'version' => $out['version']]],
+            ]);
+            if ($tid > 0) { $out['trace_id'] = $tid; }
+        } catch (Throwable $e) { /* 留痕失败不影响计算 */ }
+        return $out;
     }
 }
