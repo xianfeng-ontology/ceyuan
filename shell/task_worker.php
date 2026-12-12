@@ -139,7 +139,15 @@ function execute_queued(int $max): array
         say("执行 run#{$r['id']} {$r['code']}（timeout={$timeout}s）");
         $res = run_child((int) $r['id'], $timeout, $worker);
 
-        if ($res['timeout']) { $stat['timeout']++; say("  ⏱ run#{$r['id']} 超时已硬杀"); continue; }
+        /* ❗子进程已退出：丢弃父进程旧连接（WAL 旧快照无法升级为写），否则后续重试排程会锁死 */
+        TaskQueue::refresh();
+
+        if ($res['timeout']) {
+            $stat['timeout']++;
+            say("  ⏱ run#{$r['id']} 超时已硬杀");
+            maybe_retry($r, $def, 'timeout');
+            continue;
+        }
 
         /* 以子进程回传的 __SCHED_RESULT__ 为准（SQLite WAL 下父进程读到的是旧快照） */
         $child = null;
@@ -168,9 +176,47 @@ function execute_queued(int $max): array
             say("  ✘ run#{$r['id']} 失败: " . ($errMsg !== '' ? $errMsg : '无错误信息（退出码 ' . $res['exit'] . '）'));
             TaskQueue::log((int) $r['id'], '执行失败: ' . $errMsg, 'error');
             TaskQueue::alert((int) $r['id'], (string) $r['code'], 'fail', 'none', '已记录（渠道 P3 接入）');
+            maybe_retry($r, $def, 'fail');
         }
     }
     return $stat;
+}
+
+/* ───────── ②' 重试 / 回收 ───────── */
+
+/** 失败或超时后：未达上限则退避重排，达上限则置 dead 并告警 */
+function maybe_retry(array $run, ?array $def, string $kind): void
+{
+    $attempt = (int) $run['attempt'];
+    $max = max(1, (int) ($def['max_attempts'] ?? 1));
+    if ($attempt < $max) {
+        $base = max(1, (int) ($def['retry_delay_sec'] ?? 60));
+        $delay = min(3600, $base * (2 ** max(0, $attempt - 1)));
+        $scheduled = date('Y-m-d H:i:s', time() + $delay);
+        $rid = TaskQueue::enqueue($def, $scheduled, $attempt + 1);
+        TaskQueue::log((int) $run['id'], "已排程第 " . ($attempt + 1) . " 次尝试（{$delay}s 后）", 'warn');
+        say("  ↻ 重试排程 attempt=" . ($attempt + 1) . " @ {$scheduled}" . ($rid ? " (run#{$rid})" : ' (已存在)'));
+    } else {
+        TaskQueue::finish((int) $run['id'], TaskQueue::STATUS_DEAD, 1, (int) ($run['duration_ms'] ?? 0), '重试次数已耗尽');
+        TaskQueue::alert((int) $run['id'], (string) $run['code'], 'dead', 'none', '重试耗尽');
+        say("  ☠ 已达最大重试次数（{$max}），标记 dead");
+    }
+}
+
+/** 租约过期的 running 实例 → 判超时 + 告警 + 按策略重试（worker 失联后的自愈） */
+function reclaim_stuck(): int
+{
+    $n = 0;
+    foreach (TaskQueue::stuckRuns(50) as $r) {
+        TaskQueue::refresh();
+        TaskQueue::finish((int) $r['id'], TaskQueue::STATUS_TIMEOUT, null, (int) ($r['duration_ms'] ?? 0), '租约过期（worker 失联或进程被杀）');
+        TaskQueue::log((int) $r['id'], '租约过期，判为超时并回收', 'error');
+        TaskQueue::alert((int) $r['id'], (string) $r['code'], 'stuck', 'none', '租约回收');
+        say("  ♻ 回收 run#{$r['id']} {$r['code']}（租约于 {$r['lease_until']} 过期）");
+        maybe_retry($r, TaskQueue::defById((int) $r['def_id']), 'stuck');
+        $n++;
+    }
+    return $n;
 }
 
 /* ───────── 主流程 ───────── */
@@ -199,19 +245,34 @@ if ($drain) {
 }
 
 if ($loop) {
-    say("进入常驻循环（Ctrl+C 结束；sleep={$sleep}s）");
+    $hbFile = (string) ($opts['heartbeat-file'] ?? (dirname(__DIR__) . '/logs/sched/worker.heartbeat'));
+    @mkdir(dirname($hbFile), 0777, true);
+    $recycleTasks = max(1, (int) ($opts['recycle-tasks'] ?? 500));
+    $recycleSec   = max(5, (int) ($opts['recycle-sec'] ?? 3600));
+    $startedAt = time(); $done = 0;
+    say("进入常驻循环（sleep={$sleep}s, 每 {$recycleTasks} 任务或 {$recycleSec}s 自回收）");
     while (true) {
         try {
             dispatch_due();
-            execute_queued($max);
+            reclaim_stuck();
+            $s = execute_queued($max);
+            $done += $s['ok'] + $s['fail'] + $s['timeout'];
+            @file_put_contents($hbFile, time() . "|{$worker}|{$done}");
+
+            if ($done >= $recycleTasks || (time() - $startedAt) >= $recycleSec) {
+                say("自回收退出（已处理 {$done} 个任务，存活 " . (time() - $startedAt) . 's），交给守护进程重启');
+                exit(0);
+            }
         } catch (Throwable $e) {
             say('循环异常（已吞掉，不退出）: ' . $e->getMessage());
+            @file_put_contents($hbFile, time() . "|{$worker}|ERR");
         }
         sleep($sleep);
     }
 }
 
 /* --once */
+reclaim_stuck();
 $dispatched = dispatch_due();
 $stat = execute_queued($max);
 say("本轮: 派发 {$dispatched} / 成功 {$stat['ok']} / 失败 {$stat['fail']} / 超时 {$stat['timeout']}");
