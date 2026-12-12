@@ -3,6 +3,7 @@
 require_once __DIR__ . '/../core/AskEngine.php';
 require_once __DIR__ . '/../core/QueryExecutor.php';
 require_once __DIR__ . '/../core/RateGateService.php';
+require_once __DIR__ . '/../core/Database.php';
 
 if ($path === '/api/ask' && $method === 'GET') {
     $me = currentUser();
@@ -17,6 +18,12 @@ if ($path === '/api/ask' && $method === 'GET') {
     if ($q === '') { json_out(['ok' => false, 'error' => ['code' => 'EMPTY', 'message' => '请输入问题']]); }
     $r = AskEngine::route($q, $me);
     if ($r === null) {
+        /* 🧾 未命中也要留痕（这是"问数能力缺口"，与知识库缺口分开统计） */
+        try {
+            require_once __DIR__ . '/../core/AnswerTraceService.php';
+            AnswerTraceService::record(['question' => $q, 'source' => 'ask', 'row_state' => 'no_match',
+                'error' => '未命中问数函数']);
+        } catch (Throwable $e) {}
         json_out(['ok' => false, 'code' => 'NO_MATCH', 'message' => '未命中问数函数，交还 AI 助手']);
     }
     /* 🔐 读链路字段脱敏（2026-12-03）：mask=1 的字段按权限遮蔽，无权限者看星号。
@@ -32,6 +39,23 @@ if ($path === '/api/ask' && $method === 'GET') {
             $r['mask_note'] = '部分字段已按权限遮蔽（涉密字段不向无权限者返回原值）';
         }
     }
+    /* 🧾 证据链（2026-12-10）：这次回答用了哪些术语(版本)、什么实体、结果状态与摘要 */
+    try {
+        require_once __DIR__ . '/../core/AnswerTraceService.php';
+        $terms = [];
+        if (!empty($r['entity'])) {
+            $ts = Database::pdo()->prepare("SELECT term_key, version, status FROM term_catalog WHERE entity=? AND status='certified' LIMIT 5");
+            $ts->execute([(string) $r['entity']]);
+            foreach ($ts->fetchAll(PDO::FETCH_ASSOC) as $t) { $terms[] = ['key' => (string) $t['term_key'], 'version' => (int) $t['version'], 'status' => (string) $t['status']]; }
+        }
+        $tid = AnswerTraceService::record([
+            'question' => $q, 'source' => 'ask', 'terms' => $terms,
+            'row_state' => (string) ($r['row_state'] ?? ''),
+            'rows' => (array) ($r['rows'] ?? []),
+            'latency_ms' => (int) ($r['latency_ms'] ?? 0),
+        ]);
+        if ($tid > 0) { $r['trace_id'] = $tid; }
+    } catch (Throwable $e) { /* 留痕失败不影响回答 */ }
     json_out($r);
 }
 

@@ -76,7 +76,7 @@ final class KbService
      * 检索（RAG 数据源）——🧑‍💼 P0-4（2026-10-16）：可选域软加权（#1346 老路拍板）。
      * domain 非空：域内命中 ×1.5，域外/未标 ×1.0（软加权不硬过滤——防标签缺失检索变空，宁多勿漏）。
      */
-    public static function search(string $query, int $top = 5, string $domain = ''): array
+    public static function search(string $query, int $top = 5, string $domain = '', bool $log = true): array
     {
         $terms = array_values(array_filter(explode(' ', self::bigram($query))));
         if (!$terms) { return []; }
@@ -96,7 +96,42 @@ final class KbService
         usort($scores, fn($a, $b) => $rank($b) <=> $rank($a));
         $topDocs = array_slice(array_values($scores), 0, $top);
         foreach ($topDocs as $d) { self::bumpUsed((int) $d['id']); }
+        /* 🔁 检索闭环日志（2026-12-09）：命中与否必须落账，否则"知识缺口清单"永远只有样本。
+           $log=false 供**上层还会二次过滤**的调用方使用（如 MCP 域白名单）——
+           那种情况必须由调用方在最终结果确定后自行 logRetrieval，
+           否则"被过滤掉的命中"会被误记成 hit=1（日志失真，缺口清单就不准了）。 */
+        if ($log) { self::logRetrieval($query, $topDocs, (string) ($_SESSION['portal_user']['username'] ?? '')); }
         return $topDocs;
+    }
+
+    /**
+     * 🔁 统一检索日志（2026-12-09 · 闭环第 1 环）
+     * 由来：`kb_query_log` 早已存在（KnowledgePilotService::logQuery 注释即写「O5 查询闭环」），
+     *   但 `hit/re_asked` **靠调用方手传**，而最主流的 `search()` 根本不写日志
+     *   ⇒ 缺口清单只覆盖 11 条样本（这是"缺口清单不准"的根因）。
+     * 改法：在检索主通路上自动落账，且 **re_asked 由系统判定**（同 q_key 30 分钟内已有记录 = 重问）。
+     * 纪律：日志失败绝不影响检索（fail-open）；可用 $enabled=false 关闭（批量脚本/回填时）。
+     */
+    public static function logRetrieval(string $question, array $hits, string $askedBy = '', bool $enabled = true): void
+    {
+        if (!$enabled) { return; }
+        $q = trim($question);
+        if ($q === '') { return; }
+        try {
+            $pdo = Database::pdo();
+            $has = (int) $pdo->query("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='kb_query_log'")->fetchColumn();
+            if ($has === 0) { return; }
+            $qKey = mb_strtoupper(preg_replace('/[\s，。？！?？、：:；;（）()]+/u', '', $q));
+            /* 系统判定重问：同 q_key 在 30 分钟内已问过 ⇒ 说明上一次没解决 */
+            $st = $pdo->prepare("SELECT COUNT(*) FROM kb_query_log WHERE q_key=? AND at >= datetime('now','localtime','-30 minutes')");
+            $st->execute([$qKey]);
+            $reAsked = (int) $st->fetchColumn() > 0 ? 1 : 0;
+            $topId = (int) ($hits[0]['id'] ?? 0);
+            $pdo->prepare("INSERT INTO kb_query_log (question, q_key, asked_by, matched_doc, hit, re_asked, at) VALUES (?,?,?,?,?,?,datetime('now','localtime'))")
+                ->execute([mb_substr($q, 0, 200), $qKey, $askedBy, $topId, $topId > 0 ? 1 : 0, $reAsked]);
+        } catch (Throwable $e) {
+            error_log('[KbService] logRetrieval 失败（不影响检索）：' . $e->getMessage());
+        }
     }
 
     /* ================= 采集器（存量 → 语料） ================= */

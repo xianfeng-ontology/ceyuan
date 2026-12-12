@@ -414,12 +414,14 @@ class OntoService
         return ['ok' => true, 'entities' => $out, 'reuse_rate' => $total > 0 ? round($used / $total * 100, 1) : 0.0, 'used' => $used, 'total' => $total];
     }
 
-    /** 导出本体包（只读）：实体/字段/字典/关系/动作/别名/指标定义 → 文件 + 版本行 */
+    /** 导出本体包（只读）：实体/字段/字典/关系/动作/别名/指标/**术语** → 文件 + 版本行
+     *  🆕 2026-12-10：原包只到 metrics，**缺 terms**（实测确认 metrics 已有）——
+     *  术语是语义层另一半（含 SQL 映射与认证状态）。补齐后 format 升 /2，导入兼容 /1。 */
     public static function export(string $user): array
     {
         $pdo = Database::pdo();
         $pkg = [
-            'format' => 'ceyuan-onto-package/1',
+            'format' => 'ceyuan-onto-package/2',
             'exported_at' => date('Y-m-d H:i:s'),
             'entities' => $pdo->query("SELECT * FROM entity_meta ORDER BY entity")->fetchAll(PDO::FETCH_ASSOC),
             'fields' => $pdo->query("SELECT entity, field, label, ftype, dict_key, required, enabled FROM field_meta ORDER BY entity, sort, id")->fetchAll(PDO::FETCH_ASSOC),
@@ -428,9 +430,14 @@ class OntoService
             'actions' => $pdo->query("SELECT entity, action_code, action_name, impl_type, impl_ref, permission, enabled FROM meta_action ORDER BY id")->fetchAll(PDO::FETCH_ASSOC),
             'aliases' => $pdo->query("SELECT alias, canonical, source, decided_by FROM entity_alias ORDER BY id")->fetchAll(PDO::FETCH_ASSOC),
             'metrics' => array_map(fn($r) => json_decode((string) $r['data_json'], true), $pdo->query("SELECT data_json FROM generic_records WHERE entity='metric_defs'")->fetchAll(PDO::FETCH_ASSOC)),
+            /* 🆕 术语：定义 + 物理映射 + SQL + 认证状态 + 版本 + 来源权重 */
+            'terms' => $pdo->query("SELECT term, term_key, entity, field, definition, owner, source, status, version,
+                                           decided_by, sql_text, sql_status, COALESCE(source_rank,0) AS source_rank
+                                    FROM term_catalog ORDER BY id")->fetchAll(PDO::FETCH_ASSOC),
         ];
         $counts = ['entities' => count($pkg['entities']), 'fields' => count($pkg['fields']), 'dicts' => count($pkg['dicts']),
-            'relations' => count($pkg['relations']), 'actions' => count($pkg['actions']), 'aliases' => count($pkg['aliases']), 'metrics' => count($pkg['metrics'])];
+            'relations' => count($pkg['relations']), 'actions' => count($pkg['actions']), 'aliases' => count($pkg['aliases']),
+            'metrics' => count($pkg['metrics']), 'terms' => count($pkg['terms'])];
         $dir = __DIR__ . '/../backup/onto';
         if (!is_dir($dir)) { mkdir($dir, 0777, true); }
         $ver = 'v' . date('Ymd_His');
@@ -441,21 +448,29 @@ class OntoService
         return ['ok' => true, 'version' => $ver, 'file' => $file, 'counts' => $counts];
     }
 
-    /** 导入预检（dry-run，不写库）：结构校验 + 与现有差异 */
+    /** 导入预检（dry-run，不写库）：结构校验 + 与现有差异；兼容 /1（无 terms）与 /2 */
     public static function importDryRun(array $pkg): array
     {
         $pdo = Database::pdo();
-        $errs = [];
-        if (($pkg['format'] ?? '') !== 'ceyuan-onto-package/1') { $errs[] = '格式标记不匹配'; }
+        $errs = []; $notes = [];
+        $fmt = (string) ($pkg['format'] ?? '');
+        if (!in_array($fmt, ['ceyuan-onto-package/1', 'ceyuan-onto-package/2'], true)) { $errs[] = '格式标记不匹配（支持 /1 与 /2）'; }
         foreach (['entities', 'fields', 'relations', 'actions'] as $k) { if (!isset($pkg[$k]) || !is_array($pkg[$k])) { $errs[] = "缺少 {$k}"; } }
+        if ($fmt === 'ceyuan-onto-package/1') { $notes[] = '旧格式 /1：不含 terms，术语需另行迁移'; }
+        if ($fmt === 'ceyuan-onto-package/2' && (!isset($pkg['terms']) || !is_array($pkg['terms']))) { $errs[] = '/2 格式必须含 terms'; }
         if ($errs) { return ['ok' => false, 'errors' => $errs]; }
         $cur = [
             'entities' => (int) $pdo->query('SELECT COUNT(*) FROM entity_meta')->fetchColumn(),
             'fields' => (int) $pdo->query('SELECT COUNT(*) FROM field_meta')->fetchColumn(),
             'relations' => (int) $pdo->query('SELECT COUNT(*) FROM meta_relation')->fetchColumn(),
             'actions' => (int) $pdo->query('SELECT COUNT(*) FROM meta_action')->fetchColumn(),
+            'metrics' => (int) $pdo->query("SELECT COUNT(*) FROM generic_records WHERE entity='metric_defs'")->fetchColumn(),
+            'terms' => (int) $pdo->query('SELECT COUNT(*) FROM term_catalog')->fetchColumn(),
         ];
-        return ['ok' => true, 'dry_run' => true, 'incoming' => ['entities' => count($pkg['entities']), 'fields' => count($pkg['fields']), 'relations' => count($pkg['relations']), 'actions' => count($pkg['actions'])],
-            'current' => $cur, 'note' => '仅预检，未写库；合并策略（新增/覆盖/跳过）待裁决'];
+        return ['ok' => true, 'dry_run' => true,
+            'incoming' => ['entities' => count($pkg['entities']), 'fields' => count($pkg['fields']),
+                'relations' => count($pkg['relations']), 'actions' => count($pkg['actions']),
+                'metrics' => count((array) ($pkg['metrics'] ?? [])), 'terms' => count((array) ($pkg['terms'] ?? []))],
+            'current' => $cur, 'notes' => $notes, 'note' => '仅预检，未写库；合并策略（新增/覆盖/跳过）待裁决'];
     }
 }
